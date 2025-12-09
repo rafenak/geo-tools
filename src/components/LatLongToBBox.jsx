@@ -5,6 +5,20 @@ function LatLongToBBox() {
   const [longitude, setLongitude] = useState('')
   const [distance, setDistance] = useState('')
   const [result, setResult] = useState(null)
+  const [quickInput, setQuickInput] = useState('')
+
+  const parseQuickInput = (value) => {
+    setQuickInput(value)
+    
+    // Split by comma and trim whitespace
+    const parts = value.split(',').map(s => s.trim()).filter(s => s)
+    
+    if (parts.length === 3) {
+      setLatitude(parts[0])
+      setLongitude(parts[1])
+      setDistance(parts[2])
+    }
+  }
 
   const convertLatLongToBBox = () => {
     try {
@@ -44,6 +58,8 @@ function LatLongToBBox() {
   }
 
   const loadExample = () => {
+    const exampleValues = '40.7128, -74.0060, 5'
+    setQuickInput(exampleValues)
     setLatitude('40.7128')
     setLongitude('-74.0060')
     setDistance('5')
@@ -53,6 +69,19 @@ function LatLongToBBox() {
     <div className="tool-container">
       <h2>Lat/Long to BBox</h2>
       <p className="description">Generate a bounding box from center coordinates and distance</p>
+
+      <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+        <label>Quick Input (comma-separated: latitude, longitude, distance)</label>
+        <input
+          type="text"
+          value={quickInput}
+          onChange={(e) => parseQuickInput(e.target.value)}
+          placeholder="e.g., 40.7128, -74.0060, 5"
+          style={{ fontFamily: 'monospace' }}
+        />
+      </div>
+
+      <div className="input-divider">OR</div>
 
       <div className="form-grid">
         <div className="form-group">

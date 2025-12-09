@@ -6,6 +6,21 @@ function BBoxToLatLong() {
   const [maxLon, setMaxLon] = useState('')
   const [maxLat, setMaxLat] = useState('')
   const [result, setResult] = useState(null)
+  const [quickInput, setQuickInput] = useState('')
+
+  const parseQuickInput = (value) => {
+    setQuickInput(value)
+    
+    // Split by comma and trim whitespace
+    const parts = value.split(',').map(s => s.trim()).filter(s => s)
+    
+    if (parts.length === 4) {
+      setMinLon(parts[0])
+      setMinLat(parts[1])
+      setMaxLon(parts[2])
+      setMaxLat(parts[3])
+    }
+  }
 
   const convertBBoxToCenter = () => {
     try {
@@ -35,6 +50,8 @@ function BBoxToLatLong() {
   }
 
   const loadExample = () => {
+    const exampleValues = '-74.047285, 40.679548, -73.907005, 40.882214'
+    setQuickInput(exampleValues)
     setMinLon('-74.047285')
     setMinLat('40.679548')
     setMaxLon('-73.907005')
@@ -45,6 +62,19 @@ function BBoxToLatLong() {
     <div className="tool-container">
       <h2>BBox to Lat/Long</h2>
       <p className="description">Convert a bounding box to center coordinates</p>
+
+      <div className="form-group" style={{ marginBottom: '1.5rem' }}>
+        <label>Quick Input (comma-separated: minLon, minLat, maxLon, maxLat)</label>
+        <input
+          type="text"
+          value={quickInput}
+          onChange={(e) => parseQuickInput(e.target.value)}
+          placeholder="e.g., -74.047285, 40.679548, -73.907005, 40.882214"
+          style={{ fontFamily: 'monospace' }}
+        />
+      </div>
+
+      <div className="input-divider">OR</div>
 
       <div className="form-grid">
         <div className="form-group">
