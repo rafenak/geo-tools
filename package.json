@@ -9,11 +9,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "leaflet": "^1.9.4",
+    "maplibre-gl": "^5.23.0",
+    "proj4": "^2.9.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "leaflet": "^1.9.4",
     "react-leaflet": "^4.2.1",
-    "proj4": "^2.9.2",
+    "shapefile": "^0.6.6",
     "wellknown": "^0.5.0"
   },
   "devDependencies": {
