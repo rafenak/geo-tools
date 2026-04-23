@@ -245,6 +245,16 @@
   min-width: 0;
 }
 
+.lazy-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 200px;
+  font-size: 0.875rem;
+  color: var(--text-tertiary);
+  letter-spacing: 0.02em;
+}
+
 /* ================================================================
    TOOL CONTAINERS
 ================================================================ */
@@ -788,6 +798,216 @@ code {
 }
 
 /* ================================================================
+   HAMBURGER BUTTON (hidden on desktop)
+================================================================ */
+.hamburger {
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 8px;
+  flex-shrink: 0;
+  margin-right: 0.5rem;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.hamburger:hover { background: var(--bg-hover); }
+
+.hamburger-bar {
+  display: block;
+  width: 20px;
+  height: 2px;
+  background: var(--text-primary);
+  border-radius: 2px;
+  transition: transform 0.22s ease, opacity 0.22s ease, width 0.22s ease;
+  transform-origin: center;
+}
+
+/* Animate to X when open */
+.hamburger-bar:nth-child(1).open { transform: translateY(7px) rotate(45deg); }
+.hamburger-bar:nth-child(2).open { opacity: 0; width: 0; }
+.hamburger-bar:nth-child(3).open { transform: translateY(-7px) rotate(-45deg); }
+
+/* ================================================================
+   MOBILE DRAWER BACKDROP
+================================================================ */
+.drawer-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  z-index: 400;
+  animation: fadeIn 0.2s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* ================================================================
+   MOBILE DRAWER
+================================================================ */
+.mobile-drawer {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 300px;
+  max-width: 85vw;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+  box-shadow: var(--elevation-3);
+  z-index: 500;
+  transform: translateX(-100%);
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  flex-direction: column;
+}
+
+.mobile-drawer.open { transform: translateX(0); }
+
+.drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  min-height: 56px;
+}
+
+.drawer-title {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.drawer-close {
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 0.875rem;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background 0.12s, color 0.12s;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.drawer-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.drawer-nav {
+  display: flex;
+  flex-direction: column;
+  padding: 0.5rem;
+  gap: 2px;
+}
+
+.drawer-tab {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-align: left;
+  min-height: 56px;
+  transition: background 0.1s, color 0.1s;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.drawer-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.drawer-tab.active {
+  background: var(--bg-active);
+  color: var(--accent);
+}
+
+.drawer-tab-icon {
+  font-size: 1.25rem;
+  flex-shrink: 0;
+  width: 24px;
+  text-align: center;
+}
+
+.drawer-tab-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  flex: 1;
+  min-width: 0;
+}
+
+.drawer-tab-label {
+  font-size: 0.9375rem;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  color: inherit;
+}
+
+.drawer-tab.active .drawer-tab-label { font-weight: 600; }
+
+.drawer-tab-desc {
+  font-size: 0.75rem;
+  color: var(--text-tertiary);
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.drawer-tab-check {
+  font-size: 0.875rem;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+/* ================================================================
+   MOBILE ACTIVE TOOL BREADCRUMB
+================================================================ */
+.mobile-active-tool {
+  display: none;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  margin-bottom: 1rem;
+  letter-spacing: -0.01em;
+}
+
+.mobile-active-tool span:first-child { font-size: 1rem; }
+
+/* ================================================================
    RESPONSIVE
 ================================================================ */
 @media (max-width: 900px) {
@@ -795,7 +1015,13 @@ code {
 }
 
 @media (max-width: 768px) {
-  .app { height: auto; min-height: 100vh; overflow: visible; }
+  /* Use svh so iOS address bar doesn't clip content */
+  .app {
+    height: auto;
+    min-height: 100svh;
+    min-height: 100vh;
+    overflow: visible;
+  }
 
   .app-body {
     flex-direction: column;
@@ -803,39 +1029,16 @@ code {
     height: auto;
   }
 
-  /* Sidebar → horizontal scroll strip */
-  .sidebar {
-    width: 100%;
-    flex-direction: row;
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    padding: 0.5rem 0.75rem;
-    gap: 0.25rem;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-  }
+  /* Show hamburger, hide desktop sidebar */
+  .hamburger { display: flex; }
+  .sidebar { display: none; }
 
-  .sidebar::-webkit-scrollbar { display: none; }
-  .sidebar-section-label { display: none; }
+  /* Show drawer and backdrop elements */
+  .drawer-backdrop { display: block; }
+  .mobile-drawer { display: flex; }
 
-  .tab-button {
-    flex-shrink: 0;
-    padding: 0.45rem 0.875rem;
-    border-radius: 20px;
-    font-size: 0.8125rem;
-    border: 1px solid transparent;
-  }
-
-  .tab-button::before { display: none; }
-
-  .tab-button.active {
-    background: var(--accent-dim);
-    color: var(--accent);
-    border-color: var(--accent-border);
-  }
-
-  .tab-button .tab-icon { display: none; }
+  /* Show active tool breadcrumb */
+  .mobile-active-tool { display: flex; }
 
   .app-content {
     padding: 1.25rem 1rem;
@@ -843,22 +1046,67 @@ code {
     height: auto;
   }
 
-  .tool-container > h2 { font-size: 1.175rem; }
-  .description { margin-bottom: 1.375rem; }
-  .form-grid { grid-template-columns: 1fr; }
+  .tool-container > h2 { font-size: 1.125rem; }
+  .description { margin-bottom: 1.25rem; font-size: 0.8375rem; }
+  .form-grid { grid-template-columns: 1fr; gap: 0.75rem; }
   .button-group { flex-direction: column; }
-  .btn-primary, .btn-secondary { width: 100%; }
+
+  .btn-primary, .btn-secondary {
+    width: 100%;
+    min-height: 44px;
+    font-size: 0.9375rem;
+    touch-action: manipulation;
+  }
+
   .shp-toolbar { grid-template-columns: 1fr; }
-  .shp-map-canvas { height: 360px; }
-  .topbar-creator { display: none; }
+  .shp-map-canvas { height: 320px; }
   .topbar-center { display: none; }
   .theme-label { display: none; }
   .footer-copy { display: none; }
   .footer-version { display: none; }
+
+  code, .coordinate-display, .json-display {
+    max-width: 100%;
+    overflow-x: auto;
+    word-break: break-all;
+    white-space: pre-wrap;
+    font-size: 0.78rem;
+  }
+
+  .card { padding: 1rem; }
+  .shp-card { padding: 1rem 1.125rem; }
+
+  .result-box > *:not(h3) { padding: 0 1rem; }
+  .result-box h3 { padding: 0.75rem 1rem 0.625rem; }
 }
 
 @media (max-width: 480px) {
-  .topbar { padding: 0 1rem; }
+  .topbar {
+    padding: 0 0.875rem;
+    height: 52px;
+    min-height: 52px;
+  }
   .topbar-brand-tag { display: none; }
   .topbar-brand-name { font-size: 0.875rem; }
+
+  .theme-toggle {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+
+  .app-content { padding: 1rem 0.875rem; }
+  .tool-container > h2 { font-size: 1rem; }
+  .form-grid { gap: 0.625rem; }
+
+  .shp-file-picker { width: 100%; justify-content: center; }
+
+  .form-group input,
+  .form-group select,
+  .form-group textarea {
+    min-height: 44px;
+    font-size: 1rem;
+  }
+
+  .shp-search-form input { min-height: 44px; font-size: 1rem; }
 }
