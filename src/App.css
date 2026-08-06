@@ -628,6 +628,369 @@ code {
 .leaflet-container { border-radius: 12px; }
 
 /* ================================================================
+   GEOJSON.IO-STYLE EDITOR
+================================================================ */
+.geoio-layout {
+  max-width: 100%;
+}
+
+.geoio-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.geoio-toolbar-actions {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.geoio-shell {
+  position: relative;
+  display: grid;
+  grid-template-columns: 170px 1fr 360px;
+  height: clamp(560px, calc(100vh - 210px), 760px);
+  min-height: 560px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg-card);
+  box-shadow: var(--shadow-md);
+}
+
+.geoio-shell.dragging {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+.geoio-mobile-tabs {
+  display: none;
+}
+
+.geoio-left,
+.geoio-right {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border);
+  min-width: 0;
+  min-height: 0;
+}
+
+.geoio-right {
+  border-right: none;
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-width: 320px;
+  overflow: hidden;
+}
+
+.geoio-panel-header {
+  padding: 0.7rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.geoio-left-hint {
+  padding: 0.75rem;
+  font-size: 0.775rem;
+  color: var(--text-tertiary);
+  border-bottom: 1px solid var(--border);
+  line-height: 1.45;
+}
+
+.geoio-feature-list {
+  height: 100%;
+  overflow: auto;
+}
+
+.geoio-feature-item {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 0.55rem 0.75rem;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+}
+
+.geoio-feature-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.geoio-feature-item.active {
+  background: var(--bg-active);
+  color: var(--accent);
+}
+
+.geoio-feature-item span {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.geoio-feature-item strong {
+  font-size: 0.81rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.geoio-empty {
+  padding: 1rem 0.75rem;
+  font-size: 0.82rem;
+  color: var(--text-tertiary);
+}
+
+.geoio-center {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-app);
+}
+
+.geoio-map-toolbar {
+  height: 44px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.55rem;
+  gap: 0.75rem;
+  background: var(--bg-sidebar);
+}
+
+.geoio-basemap-switch {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.geoio-basemap-switch .btn-primary,
+.geoio-basemap-switch .btn-secondary {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 0.6rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+}
+
+.geoio-map-meta {
+  display: flex;
+  gap: 0.8rem;
+  color: var(--text-tertiary);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.geoio-map-wrapper {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.geoio-map-wrapper .leaflet-container {
+  border-radius: 0;
+}
+
+.geoio-drop-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 19, 28, 0.55);
+  backdrop-filter: blur(3px);
+  z-index: 850;
+}
+
+.geoio-drop-card {
+  border: 1px dashed rgba(255, 255, 255, 0.42);
+  color: #fff;
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  font-size: 0.92rem;
+  font-weight: 600;
+  background: rgba(0, 0, 0, 0.28);
+}
+
+.geoio-right-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid var(--border);
+}
+
+.geoio-right-tabs button {
+  border: none;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 0.6rem 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.geoio-right-tabs button:last-child {
+  border-right: none;
+}
+
+.geoio-right-tabs button.active {
+  background: var(--bg-active);
+  color: var(--accent);
+}
+
+.geoio-right-search {
+  display: flex;
+  gap: 0.45rem;
+  padding: 0.55rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+}
+
+.geoio-right-search input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg-input);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  border-radius: 7px;
+  padding: 0.48rem 0.6rem;
+  font-size: 0.82rem;
+}
+
+.geoio-right-search .btn-primary {
+  min-height: 33px;
+  height: 33px;
+  padding: 0 0.8rem;
+  font-size: 0.76rem;
+}
+
+.geoio-json-textarea {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: none;
+  border-radius: 0;
+  resize: none;
+  padding: 0.85rem;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', monospace;
+  font-size: 0.81rem;
+  line-height: 1.55;
+  overflow: auto;
+  white-space: pre;
+}
+
+.geoio-json-textarea:focus {
+  outline: none;
+}
+
+.geoio-table-wrap {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-input);
+  overscroll-behavior: contain;
+}
+
+.geoio-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.79rem;
+}
+
+.geoio-table th,
+.geoio-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.45rem 0.5rem;
+  text-align: left;
+  white-space: nowrap;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.geoio-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--bg-sidebar);
+  color: var(--text-secondary);
+  font-size: 0.71rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.geoio-table th:first-child,
+.geoio-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--bg-sidebar);
+}
+
+.geoio-table td:first-child {
+  z-index: 1;
+  background: var(--bg-input);
+}
+
+.geoio-table tbody tr {
+  cursor: pointer;
+}
+
+.geoio-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+.geoio-table tbody tr.active {
+  background: var(--bg-active);
+}
+
+.geoio-table tbody tr:hover td:first-child {
+  background: var(--bg-hover);
+}
+
+.geoio-table tbody tr.active td:first-child {
+  background: var(--bg-active);
+}
+
+.geoio-table-empty {
+  color: var(--text-tertiary);
+  text-align: center;
+  padding: 1.25rem 0.6rem;
+}
+
+.geoio-active-feature {
+  border-top: 1px solid var(--border);
+  padding: 0.5rem 0.6rem;
+  font-size: 0.76rem;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ================================================================
    SHAPEFILE VIEWER
 ================================================================ */
 .shp-viewer {
@@ -1078,6 +1441,117 @@ code {
 
   .result-box > *:not(h3) { padding: 0 1rem; }
   .result-box h3 { padding: 0.75rem 1rem 0.625rem; }
+
+  .geoio-topbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .geoio-shell {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 0;
+    border: none;
+    box-shadow: none;
+    background: transparent;
+    gap: 0.6rem;
+  }
+
+  .geoio-mobile-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--bg-sidebar);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .geoio-mobile-tabs button {
+    min-height: 42px;
+    border: none;
+    border-right: 1px solid var(--border);
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 0.83rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+  }
+
+  .geoio-mobile-tabs button:last-child {
+    border-right: none;
+  }
+
+  .geoio-mobile-tabs button.active {
+    background: var(--bg-active);
+    color: var(--accent);
+  }
+
+  .geoio-left,
+  .geoio-center,
+  .geoio-right {
+    display: none;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    min-height: 0;
+    background: var(--bg-card);
+  }
+
+  .geoio-left.is-mobile-active,
+  .geoio-center.is-mobile-active,
+  .geoio-right.is-mobile-active {
+    display: flex;
+  }
+
+  .geoio-left.is-mobile-active,
+  .geoio-right.is-mobile-active {
+    flex-direction: column;
+    height: 56svh;
+    min-height: 360px;
+    max-height: 620px;
+  }
+
+  .geoio-center.is-mobile-active {
+    flex-direction: column;
+    height: 56svh;
+    min-height: 360px;
+    max-height: 620px;
+  }
+
+  .geoio-feature-list {
+    max-height: none;
+    height: auto;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .geoio-map-wrapper {
+    min-height: 0;
+    height: 100%;
+  }
+
+  .geoio-map-toolbar {
+    height: auto;
+    padding: 0.5rem;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .geoio-map-meta {
+    white-space: normal;
+    flex-wrap: wrap;
+  }
+
+  .geoio-json-textarea {
+    min-height: 0;
+    flex: 1;
+  }
+
+  .geoio-toolbar-actions .btn-secondary {
+    flex: 1;
+  }
 }
 
 @media (max-width: 480px) {

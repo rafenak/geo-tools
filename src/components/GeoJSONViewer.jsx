@@ -1,6 +1,21 @@
-import { useState, useRef, useEffect } from 'react'
-import { MapContainer, TileLayer, GeoJSON, useMap } from 'react-leaflet'
+import { useMemo, useRef, useState, useEffect, useCallback } from 'react'
+import { MapContainer, TileLayer, GeoJSON, FeatureGroup, useMap } from 'react-leaflet'
+import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import 'leaflet-draw/dist/leaflet.draw.css'
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
+import markerIcon from 'leaflet/dist/images/marker-icon.png'
+import markerShadow from 'leaflet/dist/images/marker-shadow.png'
+
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: markerIcon2x,
+  iconUrl: markerIcon,
+  shadowUrl: markerShadow,
+})
+
+if (typeof window !== 'undefined' && !window.L) {
+  window.L = L
+}
 
 // Compute bounds by walking coordinates — avoids L.geoJSON() overhead and spread stack-overflow
 function computeBounds(geojson) {
@@ -55,6 +70,103 @@ function MapInvalidator({ visible }) {
   return null
 }
 
+function MapSelectionFocus({ selectedFeatureIndex, featureLayerRef }) {
+  const map = useMap()
+
+  useEffect(() => {
+    if (selectedFeatureIndex === null) return
+
+    const layer = featureLayerRef.current.get(selectedFeatureIndex)
+    if (!layer) return
+
+    if (typeof layer.bringToFront === 'function') {
+      layer.bringToFront()
+    }
+
+    if (typeof layer.getBounds === 'function') {
+      const bounds = layer.getBounds()
+      if (bounds?.isValid?.()) {
+        map.fitBounds(bounds, { padding: [48, 48], maxZoom: 16 })
+        return
+      }
+    }
+
+    if (typeof layer.getLatLng === 'function') {
+      const latlng = layer.getLatLng()
+      map.flyTo(latlng, Math.max(map.getZoom(), 16), { duration: 0.45 })
+    }
+  }, [map, selectedFeatureIndex, featureLayerRef])
+
+  return null
+}
+
+function DrawControls({ featureGroupRef, onChange }) {
+  const map = useMap()
+
+  useEffect(() => {
+    const featureGroup = featureGroupRef.current
+    if (!featureGroup) return undefined
+
+    let isCancelled = false
+    let drawControl = null
+    let onCreated = null
+
+    const setup = async () => {
+      if (typeof window !== 'undefined' && !window.L) {
+        window.L = L
+      }
+
+      await import('leaflet-draw')
+      if (isCancelled) return
+
+      if (!L?.Control?.Draw || !L?.Draw?.Event) {
+        console.error('leaflet-draw plugin did not initialize correctly')
+        return
+      }
+
+      drawControl = new L.Control.Draw({
+        position: 'topleft',
+        edit: {
+          featureGroup,
+        },
+        draw: {
+          polyline: true,
+          polygon: true,
+          rectangle: true,
+          circle: true,
+          marker: true,
+          circlemarker: true,
+        },
+      })
+
+      map.addControl(drawControl)
+
+      onCreated = (event) => {
+        featureGroup.addLayer(event.layer)
+        onChange()
+      }
+
+      map.on(L.Draw.Event.CREATED, onCreated)
+      map.on(L.Draw.Event.EDITED, onChange)
+      map.on(L.Draw.Event.DELETED, onChange)
+    }
+
+    setup()
+
+    return () => {
+      isCancelled = true
+      if (L?.Draw?.Event) {
+        if (onCreated) map.off(L.Draw.Event.CREATED, onCreated)
+        map.off(L.Draw.Event.EDITED, onChange)
+        map.off(L.Draw.Event.DELETED, onChange)
+      }
+      if (drawControl) map.removeControl(drawControl)
+    }
+  }, [map, featureGroupRef, onChange])
+
+  return null
+}
+
 const EXAMPLE = {
   type: 'FeatureCollection',
   features: [
@@ -63,97 +175,518 @@ const EXAMPLE = {
   ]
 }
 
+function asFeatureCollection(parsed) {
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Payload must be a valid JSON object')
+  }
+
+  if (parsed.type === 'FeatureCollection') {
+    return {
+      type: 'FeatureCollection',
+      features: Array.isArray(parsed.features) ? parsed.features : [],
+    }
+  }
+
+  if (parsed.type === 'Feature') {
+    return {
+      type: 'FeatureCollection',
+      features: [parsed],
+    }
+  }
+
+  if (typeof parsed.type === 'string' && parsed.coordinates) {
+    return {
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', properties: {}, geometry: parsed }],
+    }
+  }
+
+  throw new Error('JSON must be GeoJSON FeatureCollection, Feature, or Geometry')
+}
+
+function featureCollectionFromGroup(group) {
+  const features = []
+
+  group.eachLayer((layer) => {
+    if (typeof layer.toGeoJSON !== 'function') return
+
+    const output = layer.toGeoJSON()
+    if (output?.type === 'FeatureCollection' && Array.isArray(output.features)) {
+      output.features.forEach((f) => features.push(f))
+      return
+    }
+
+    if (output?.type === 'Feature') {
+      const baseProps = layer.feature?.properties ?? {}
+      output.properties = { ...baseProps, ...(output.properties ?? {}) }
+      features.push(output)
+    }
+  })
+
+  return { type: 'FeatureCollection', features }
+}
+
 function GeoJSONViewer() {
   const [geojsonText, setGeojsonText] = useState('')
   const [geojson, setGeojson] = useState(null)
   const [bounds, setBounds] = useState(null)
   const [fitKey, setFitKey] = useState(0)
+  const [baseMap, setBaseMap] = useState('osm')
+  const [rightTab, setRightTab] = useState('json')
+  const [mobilePane, setMobilePane] = useState('map')
+  const [searchTerm, setSearchTerm] = useState('')
+  const [selectedFeatureIndex, setSelectedFeatureIndex] = useState(null)
+  const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
   const geojsonKeyRef = useRef(0)
+  const featureGroupRef = useRef(null)
+  const fileInputRef = useRef(null)
+  const dragCounterRef = useRef(0)
+  const featureLayerRef = useRef(new Map())
 
-  const loadExample = () => setGeojsonText(JSON.stringify(EXAMPLE, null, 2))
+  const featureCollection = useMemo(() => geojson ?? { type: 'FeatureCollection', features: [] }, [geojson])
 
-  const visualizeGeoJSON = () => {
+  const renderCollection = useMemo(() => {
+    return {
+      type: 'FeatureCollection',
+      features: featureCollection.features.map((feature, index) => ({
+        ...feature,
+        properties: {
+          ...(feature?.properties ?? {}),
+          __geoioIndex: index,
+        },
+      })),
+    }
+  }, [featureCollection])
+
+  useEffect(() => {
+    featureLayerRef.current.clear()
+  }, [renderCollection])
+
+  const styleFeature = useCallback((feature) => {
+    const idx = feature?.properties?.__geoioIndex
+    const isSelected = idx === selectedFeatureIndex
+    return {
+      color: isSelected ? '#18a058' : '#1f6fff',
+      weight: isSelected ? 5 : 3,
+      opacity: 0.95,
+      fillColor: isSelected ? '#18a058' : '#2f80ed',
+      fillOpacity: isSelected ? 0.22 : 0.14,
+    }
+  }, [selectedFeatureIndex])
+
+  const pointToLayer = useCallback((feature, latlng) => {
+    const idx = feature?.properties?.__geoioIndex
+    const isSelected = idx === selectedFeatureIndex
+    return L.circleMarker(latlng, {
+      radius: isSelected ? 8 : 6,
+      color: isSelected ? '#18a058' : '#1f6fff',
+      weight: 2,
+      fillColor: isSelected ? '#18a058' : '#2f80ed',
+      fillOpacity: 0.78,
+    })
+  }, [selectedFeatureIndex])
+
+  const onEachFeature = useCallback((feature, layer) => {
+    const idx = feature?.properties?.__geoioIndex
+    if (typeof idx === 'number') {
+      featureLayerRef.current.set(idx, layer)
+      layer.on('click', () => {
+        setSelectedFeatureIndex(idx)
+      })
+    }
+  }, [])
+
+  const loadExample = () => {
+    const next = JSON.stringify(EXAMPLE, null, 2)
+    setGeojsonText(next)
+    applyTextToMap(next)
+  }
+
+  const syncTextAndMap = useCallback((nextCollection) => {
+    geojsonKeyRef.current += 1
+    setGeojson(nextCollection)
+    setGeojsonText(JSON.stringify(nextCollection, null, 2))
+    setBounds(computeBounds(nextCollection))
+    setFitKey((k) => k + 1)
+  }, [])
+
+  const syncFromLayers = useCallback(() => {
+    const group = featureGroupRef.current
+    if (!group) return
+
+    const nextCollection = featureCollectionFromGroup(group)
+    syncTextAndMap(nextCollection)
+    setError(null)
+  }, [syncTextAndMap])
+
+  const applyTextToMap = useCallback((rawText = geojsonText) => {
     setError(null)
     setLoading(true)
-    // Defer heavy work so the loading state paints first
+
+    // Defer parsing so loading state paints immediately for larger documents.
     setTimeout(() => {
       try {
-        const parsed = JSON.parse(geojsonText)
-        const b = computeBounds(parsed)
-        geojsonKeyRef.current += 1
-        setGeojson(parsed)
-        setBounds(b)
-        setFitKey(k => k + 1)
+        const parsed = JSON.parse(rawText)
+        const normalized = asFeatureCollection(parsed)
+        syncTextAndMap(normalized)
       } catch (e) {
         setError('Invalid GeoJSON: ' + e.message)
-        setGeojson(null)
-        setBounds(null)
       } finally {
         setLoading(false)
       }
     }, 0)
+  }, [geojsonText, syncTextAndMap])
+
+  const clearAll = () => {
+    const empty = { type: 'FeatureCollection', features: [] }
+    geojsonKeyRef.current += 1
+    setGeojson(empty)
+    setGeojsonText(JSON.stringify(empty, null, 2))
+    setBounds(null)
+    setError(null)
+    setSelectedFeatureIndex(null)
   }
 
-  const featureCount = geojson?.features?.length ?? null
+  const triggerImport = () => {
+    fileInputRef.current?.click()
+  }
+
+  const importGeoJSONFile = async (file) => {
+    if (!file) return
+
+    try {
+      const content = await file.text()
+      setGeojsonText(content)
+      applyTextToMap(content)
+    } catch (e) {
+      setError('Failed to read file: ' + e.message)
+    }
+  }
+
+  const importFile = async (event) => {
+    const file = event.target.files?.[0]
+    await importGeoJSONFile(file)
+    event.target.value = ''
+  }
+
+  const onDragEnter = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    dragCounterRef.current += 1
+    setIsDraggingFile(true)
+  }
+
+  const onDragOver = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+
+  const onDragLeave = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1)
+    if (dragCounterRef.current === 0) {
+      setIsDraggingFile(false)
+    }
+  }
+
+  const onDrop = async (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    dragCounterRef.current = 0
+    setIsDraggingFile(false)
+
+    const file = event.dataTransfer.files?.[0]
+    await importGeoJSONFile(file)
+  }
+
+  const exportFile = () => {
+    const payload = JSON.stringify(featureCollection, null, 2)
+    const blob = new Blob([payload], { type: 'application/geo+json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'features.geojson'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  }
+
+  const featureCount = featureCollection.features.length
+  const geometryTypes = [...new Set(featureCollection.features.map((f) => f?.geometry?.type).filter(Boolean))]
+
+  const tileUrl =
+    baseMap === 'satellite'
+      ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+      : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+
+  const tileAttribution =
+    baseMap === 'satellite'
+      ? 'Tiles &copy; Esri'
+      : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+
+  const filteredFeatures = featureCollection.features.filter((feature, index) => {
+    if (!searchTerm.trim()) return true
+    const haystack = [
+      String(index + 1),
+      feature?.geometry?.type ?? '',
+      feature?.properties?.name ?? '',
+      JSON.stringify(feature?.properties ?? {}),
+    ].join(' ').toLowerCase()
+    return haystack.includes(searchTerm.toLowerCase())
+  })
+
+  const tableColumns = useMemo(() => {
+    const reserved = new Set(['sequence'])
+    const keys = new Set()
+    featureCollection.features.forEach((feature) => {
+      Object.keys(feature?.properties ?? {}).forEach((key) => {
+        if (!reserved.has(key)) keys.add(key)
+      })
+    })
+    return Array.from(keys).slice(0, 8)
+  }, [featureCollection.features])
+
+  const filteredTableRows = useMemo(() => {
+    return filteredFeatures.map((feature) => {
+      const index = featureCollection.features.indexOf(feature)
+      return {
+        index,
+        geometry: feature?.geometry?.type ?? 'Unknown',
+        properties: feature?.properties ?? {},
+      }
+    })
+  }, [filteredFeatures, featureCollection.features])
+
+  const activeFeature =
+    selectedFeatureIndex === null
+      ? null
+      : featureCollection.features[selectedFeatureIndex] ?? null
+
+  const selectFeature = (index) => {
+    setSelectedFeatureIndex(index)
+    setMobilePane('map')
+  }
 
   return (
-    <div className="tool-container">
-      <h2>GeoJSON Viewer</h2>
-      <p className="description">Paste GeoJSON and visualize it on a map</p>
-
-      <div className="form-group">
-        <label>GeoJSON Input</label>
-        <textarea
-          value={geojsonText}
-          onChange={(e) => setGeojsonText(e.target.value)}
-          placeholder='{"type": "Feature", "geometry": {...}, "properties": {...}}'
-          rows={10}
-          className="code-textarea"
-        />
-      </div>
-
-      <div className="button-group">
-        <button onClick={visualizeGeoJSON} className="btn-primary" disabled={loading || !geojsonText.trim()}>
-          {loading ? 'Loading…' : 'Visualize on Map'}
-        </button>
-        <button onClick={loadExample} className="btn-secondary" disabled={loading}>
-          Load Example
-        </button>
+    <div className="tool-container geoio-layout">
+      <div className="geoio-topbar">
+        <div>
+          <h2>GeoJSON Viewer</h2>
+          <p className="description">Precision editor inspired by geojson.io</p>
+        </div>
+        <div className="geoio-toolbar-actions">
+          <button onClick={triggerImport} className="btn-secondary" disabled={loading}>Import</button>
+          <button onClick={exportFile} className="btn-secondary" disabled={loading || featureCount === 0}>Export</button>
+          <button onClick={loadExample} className="btn-secondary" disabled={loading}>Example</button>
+          <button onClick={clearAll} className="btn-secondary" disabled={loading}>Clear</button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".geojson,.json,application/geo+json,application/json"
+            onChange={importFile}
+            style={{ display: 'none' }}
+          />
+        </div>
       </div>
 
       {error && <div className="error-box">{error}</div>}
 
-      {featureCount > 2000 && !error && (
-        <div className="warn-box">
-          Large dataset ({featureCount.toLocaleString()} features) — map may be slow to render.
+      <div
+        className={`geoio-shell ${isDraggingFile ? 'dragging' : ''}`}
+        onDragEnter={onDragEnter}
+        onDragOver={onDragOver}
+        onDragLeave={onDragLeave}
+        onDrop={onDrop}
+      >
+        <div className="geoio-mobile-tabs" role="tablist" aria-label="GeoJSON mobile panels">
+          <button
+            role="tab"
+            aria-selected={mobilePane === 'map'}
+            className={mobilePane === 'map' ? 'active' : ''}
+            onClick={() => setMobilePane('map')}
+          >
+            Map
+          </button>
+          <button
+            role="tab"
+            aria-selected={mobilePane === 'features'}
+            className={mobilePane === 'features' ? 'active' : ''}
+            onClick={() => setMobilePane('features')}
+          >
+            Features
+          </button>
+          <button
+            role="tab"
+            aria-selected={mobilePane === 'data'}
+            className={mobilePane === 'data' ? 'active' : ''}
+            onClick={() => setMobilePane('data')}
+          >
+            Data
+          </button>
         </div>
-      )}
 
-      {/* Keep MapContainer always mounted to avoid remount cost */}
-      <div className="map-container" style={{ display: geojson && !error ? 'block' : 'none' }}>
-        <MapContainer center={[0, 0]} zoom={2} style={{ height: '500px', width: '100%' }}>
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          {geojson && <GeoJSON key={geojsonKeyRef.current} data={geojson} />}
-          <MapFitter bounds={bounds} fitKey={fitKey} />
-          <MapInvalidator visible={!!(geojson && !error)} />
-        </MapContainer>
+        <aside className={`geoio-left ${mobilePane === 'features' ? 'is-mobile-active' : ''}`}>
+          <div className="geoio-panel-header">Features ({featureCount.toLocaleString()})</div>
+          <div className="geoio-left-hint">Draw on map or drop GeoJSON file anywhere in this editor.</div>
+          <div className="geoio-feature-list">
+            {featureCollection.features.length === 0 && (
+              <div className="geoio-empty">No features yet</div>
+            )}
+            {featureCollection.features.map((feature, index) => {
+              const geometryLabel = feature?.geometry?.type ?? 'Unknown'
+              const label = feature?.properties?.name || feature?.properties?.label || geometryLabel
+              return (
+                <button
+                  key={`${geometryLabel}-${index}`}
+                  className={`geoio-feature-item ${selectedFeatureIndex === index ? 'active' : ''}`}
+                  onClick={() => selectFeature(index)}
+                >
+                  <span>{geometryLabel}</span>
+                  <strong>{label}</strong>
+                </button>
+              )
+            })}
+          </div>
+        </aside>
+
+        <section className={`geoio-center ${mobilePane === 'map' ? 'is-mobile-active' : ''}`}>
+          <div className="geoio-map-toolbar">
+            <div className="geoio-basemap-switch">
+              <button
+                onClick={() => setBaseMap('osm')}
+                className={baseMap === 'osm' ? 'btn-primary' : 'btn-secondary'}
+                disabled={loading}
+              >
+                Streets
+              </button>
+              <button
+                onClick={() => setBaseMap('satellite')}
+                className={baseMap === 'satellite' ? 'btn-primary' : 'btn-secondary'}
+                disabled={loading}
+              >
+                Satellite
+              </button>
+            </div>
+            <div className="geoio-map-meta">
+              <span>Type: FeatureCollection</span>
+              <span>Geometry: {geometryTypes.length ? geometryTypes.join(', ') : 'None'}</span>
+            </div>
+          </div>
+
+          <div className="geoio-map-wrapper">
+            <MapContainer center={[0, 0]} zoom={2} style={{ height: '100%', width: '100%' }}>
+              <TileLayer attribution={tileAttribution} url={tileUrl} />
+              <FeatureGroup ref={featureGroupRef}>
+                <DrawControls featureGroupRef={featureGroupRef} onChange={syncFromLayers} />
+                <GeoJSON
+                  key={`${geojsonKeyRef.current}-${selectedFeatureIndex ?? 'none'}`}
+                  data={renderCollection}
+                  style={styleFeature}
+                  pointToLayer={pointToLayer}
+                  onEachFeature={onEachFeature}
+                />
+              </FeatureGroup>
+              <MapFitter bounds={bounds} fitKey={fitKey} />
+              <MapSelectionFocus selectedFeatureIndex={selectedFeatureIndex} featureLayerRef={featureLayerRef} />
+              <MapInvalidator visible />
+            </MapContainer>
+
+            {isDraggingFile && (
+              <div className="geoio-drop-overlay">
+                <div className="geoio-drop-card">Drop GeoJSON file to import</div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <aside className={`geoio-right ${mobilePane === 'data' ? 'is-mobile-active' : ''}`}>
+          <div className="geoio-right-tabs">
+            <button className={rightTab === 'json' ? 'active' : ''} onClick={() => setRightTab('json')}>JSON</button>
+            <button className={rightTab === 'table' ? 'active' : ''} onClick={() => setRightTab('table')}>Table</button>
+          </div>
+
+          <div className="geoio-right-search">
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search feature, geometry, property"
+            />
+            {rightTab === 'json' && (
+              <button onClick={() => applyTextToMap()} className="btn-primary" disabled={loading || !geojsonText.trim()}>
+                {loading ? 'Applying…' : 'Apply JSON'}
+              </button>
+            )}
+          </div>
+
+          {rightTab === 'json' ? (
+            <textarea
+              value={geojsonText}
+              onChange={(e) => setGeojsonText(e.target.value)}
+              placeholder='{"type": "FeatureCollection", "features": []}'
+              className="geoio-json-textarea"
+            />
+          ) : (
+            <div className="geoio-table-wrap">
+              <table className="geoio-table">
+                <thead>
+                  <tr>
+                    <th>Geometry</th>
+                    <th>sequence</th>
+                    {tableColumns.map((column) => (
+                      <th key={`head-${column}`}>{column}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredTableRows.length === 0 && (
+                    <tr>
+                      <td colSpan={2 + tableColumns.length} className="geoio-table-empty">No matching features</td>
+                    </tr>
+                  )}
+                  {filteredTableRows.map((row) => {
+                    return (
+                      <tr
+                        key={`row-${row.index}`}
+                        className={selectedFeatureIndex === row.index ? 'active' : ''}
+                        onClick={() => selectFeature(row.index)}
+                      >
+                        <td>{row.geometry}</td>
+                        <td>{row.index + 1}</td>
+                        {tableColumns.map((column) => {
+                          const value = row.properties[column]
+                          const display =
+                            value === null || value === undefined
+                              ? '-'
+                              : typeof value === 'object'
+                                ? JSON.stringify(value)
+                                : String(value)
+                          return <td key={`cell-${row.index}-${column}`}>{display}</td>
+                        })}
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {activeFeature && (
+            <div className="geoio-active-feature">
+              Selected #{selectedFeatureIndex + 1} · {activeFeature?.geometry?.type ?? 'Unknown'}
+            </div>
+          )}
+        </aside>
       </div>
 
-      {geojson && !error && (
-        <div className="result-box">
-          <h3>GeoJSON Info</h3>
-          <div className="result-item"><strong>Type:</strong> {geojson.type}</div>
-          {featureCount !== null && (
-            <div className="result-item"><strong>Features:</strong> {featureCount.toLocaleString()}</div>
-          )}
-          {geojson.geometry && (
-            <div className="result-item"><strong>Geometry Type:</strong> {geojson.geometry.type}</div>
-          )}
+      {featureCount > 2000 && (
+        <div className="warn-box">
+          Large dataset ({featureCount.toLocaleString()} features) — rendering performance may decrease.
         </div>
       )}
     </div>
