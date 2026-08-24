@@ -1,4 +1,36 @@
-import { useState } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
+import { MapContainer, TileLayer, Rectangle, Marker, useMap } from 'react-leaflet'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
+import markerIcon from 'leaflet/dist/images/marker-icon.png'
+import markerShadow from 'leaflet/dist/images/marker-shadow.png'
+
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: markerIcon2x,
+  iconUrl: markerIcon,
+  shadowUrl: markerShadow,
+})
+
+// Fits/pans the map whenever the center point or computed bbox changes, without remounting the map
+function MapSync({ bounds, center }) {
+  const map = useMap()
+  const lastKey = useRef(null)
+  useEffect(() => {
+    const key = JSON.stringify(bounds || center)
+    if (!key || key === lastKey.current) return
+    lastKey.current = key
+    map.invalidateSize()
+    try {
+      if (bounds) {
+        map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 })
+      } else if (center) {
+        map.setView(center, 12)
+      }
+    } catch (_) {}
+  }, [map, bounds, center])
+  return null
+}
 
 function LatLongToBBox() {
   const [latitude, setLatitude] = useState('')
@@ -19,6 +51,21 @@ function LatLongToBBox() {
       setDistance(parts[2])
     }
   }
+
+  // Live preview — the marker tracks lat/lon as typed; the rectangle appears once a result exists
+  const centerPoint = useMemo(() => {
+    const lat = parseFloat(latitude)
+    const lon = parseFloat(longitude)
+    return isFinite(lat) && isFinite(lon) ? [lat, lon] : null
+  }, [latitude, longitude])
+
+  const rectBounds = useMemo(() => {
+    if (!result) return null
+    return [
+      [result.bbox.minLat, result.bbox.minLon],
+      [result.bbox.maxLat, result.bbox.maxLon],
+    ]
+  }, [result])
 
   const convertLatLongToBBox = () => {
     try {
@@ -125,6 +172,19 @@ function LatLongToBBox() {
         <button onClick={loadExample} className="btn-secondary">
           Load Example
         </button>
+      </div>
+
+      {/* Always mounted — avoids Leaflet remount cost; toggled visible once lat/lon is valid */}
+      <div className="map-container" style={{ display: centerPoint ? 'block' : 'none' }}>
+        <MapContainer center={[20, 0]} zoom={2} style={{ height: '420px', width: '100%' }}>
+          <TileLayer
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          {rectBounds && <Rectangle bounds={rectBounds} pathOptions={{ color: '#6d6af6', weight: 2, fillOpacity: 0.12 }} />}
+          {centerPoint && <Marker position={centerPoint} />}
+          <MapSync bounds={rectBounds} center={centerPoint} />
+        </MapContainer>
       </div>
 
       {result && (

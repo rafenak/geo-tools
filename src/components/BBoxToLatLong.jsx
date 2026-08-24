@@ -1,4 +1,33 @@
-import { useState } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
+import { MapContainer, TileLayer, Rectangle, Marker, useMap } from 'react-leaflet'
+import L from 'leaflet'
+import 'leaflet/dist/leaflet.css'
+import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
+import markerIcon from 'leaflet/dist/images/marker-icon.png'
+import markerShadow from 'leaflet/dist/images/marker-shadow.png'
+
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: markerIcon2x,
+  iconUrl: markerIcon,
+  shadowUrl: markerShadow,
+})
+
+// Fits/pans the map whenever the parsed bbox changes, without remounting the map
+function MapSync({ bounds }) {
+  const map = useMap()
+  const lastKey = useRef(null)
+  useEffect(() => {
+    if (!bounds) return
+    const key = JSON.stringify(bounds)
+    if (key === lastKey.current) return
+    lastKey.current = key
+    map.invalidateSize()
+    try {
+      map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 })
+    } catch (_) {}
+  }, [map, bounds])
+  return null
+}
 
 function BBoxToLatLong() {
   const [minLon, setMinLon] = useState('')
@@ -21,6 +50,21 @@ function BBoxToLatLong() {
       setMaxLat(parts[3])
     }
   }
+
+  // Live preview — recomputed on every keystroke so the map updates as values are entered
+  const { rectBounds, centerPoint } = useMemo(() => {
+    const a = parseFloat(minLon)
+    const b = parseFloat(minLat)
+    const c = parseFloat(maxLon)
+    const d = parseFloat(maxLat)
+    if (![a, b, c, d].every(isFinite)) return { rectBounds: null, centerPoint: null }
+    const bounds = [
+      [Math.min(b, d), Math.min(a, c)],
+      [Math.max(b, d), Math.max(a, c)],
+    ]
+    const center = [(b + d) / 2, (a + c) / 2]
+    return { rectBounds: bounds, centerPoint: center }
+  }, [minLon, minLat, maxLon, maxLat])
 
   const convertBBoxToCenter = () => {
     try {
@@ -129,6 +173,19 @@ function BBoxToLatLong() {
         <button onClick={loadExample} className="btn-secondary">
           Load Example
         </button>
+      </div>
+
+      {/* Always mounted — avoids Leaflet remount cost; toggled visible once bbox is valid */}
+      <div className="map-container" style={{ display: rectBounds ? 'block' : 'none' }}>
+        <MapContainer center={[20, 0]} zoom={2} style={{ height: '420px', width: '100%' }}>
+          <TileLayer
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          {rectBounds && <Rectangle bounds={rectBounds} pathOptions={{ color: '#6d6af6', weight: 2, fillOpacity: 0.12 }} />}
+          {centerPoint && <Marker position={centerPoint} />}
+          <MapSync bounds={rectBounds} />
+        </MapContainer>
       </div>
 
       {result && (

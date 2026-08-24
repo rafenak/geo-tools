@@ -168,7 +168,7 @@ function App() {
         <span className="footer-divider">·</span>
         <span className="footer-credit">Developed by <strong>Rafe Nakhuda</strong></span>
         <span className="footer-divider">·</span>
-        <span className="footer-version">v1.0</span>
+        <span className="footer-version">v1.1</span>
       </footer>
     </div>
   )
