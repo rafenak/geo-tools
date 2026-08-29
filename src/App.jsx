@@ -9,12 +9,12 @@ const CoordinateTransform = lazy(() => import('./components/CoordinateTransform'
 const ShapefileViewer    = lazy(() => import('./components/ShapefileViewer'))
 
 const tabs = [
-  { id: 'bbox-to-latlong',      icon: '⬛', label: 'BBox → Lat/Long',       desc: 'Bounding box to center point' },
-  { id: 'latlong-to-bbox',      icon: '📍', label: 'Lat/Long → BBox',       desc: 'Coordinates to bounding box' },
-  { id: 'geojson-viewer',       icon: '🗺️',  label: 'GeoJSON Viewer',        desc: 'Visualize GeoJSON on a map' },
-  { id: 'wkt-viewer',           icon: '📐', label: 'WKT Viewer',            desc: 'Well-known text geometry' },
-  { id: 'coordinate-transform', icon: '🔄', label: 'Transform Coords',      desc: 'Convert between projections' },
-  { id: 'shapefile-viewer',     icon: '📂', label: 'Shapefile Viewer',      desc: 'Visualize .shp + .dbf files' },
+  { id: 'bbox-to-latlong',      icon: '▣', label: 'BBox → Lat/Long',       desc: 'Bounding box to center point', group: 'Coordinates' },
+  { id: 'latlong-to-bbox',      icon: '⌖', label: 'Lat/Long → BBox',       desc: 'Coordinates to bounding box', group: 'Coordinates' },
+  { id: 'coordinate-transform', icon: '↔', label: 'Transform Coords',      desc: 'Convert between projections', group: 'Coordinates' },
+  { id: 'geojson-viewer',       icon: '◫', label: 'GeoJSON Viewer',        desc: 'Visualize and edit GeoJSON', group: 'Data tools' },
+  { id: 'wkt-viewer',           icon: '◇', label: 'WKT Viewer',            desc: 'Well-known text geometry', group: 'Data tools' },
+  { id: 'shapefile-viewer',     icon: '▤', label: 'Shapefile Viewer',      desc: 'Visualize .shp + .dbf files', group: 'Data tools' },
 ]
 
 function App() {
@@ -61,15 +61,17 @@ function App() {
         </button>
 
         <div className="topbar-brand">
-          <span className="topbar-brand-icon">🌍</span>
+          <span className="topbar-brand-icon" aria-hidden="true">
+            <span className="brand-compass" />
+          </span>
           <span className="topbar-brand-name">Geo Tools</span>
-          <span className="topbar-brand-tag">v1.0</span>
+          <span className="topbar-brand-tag">workspace</span>
         </div>
         <div className="topbar-center">
-          <span className="topbar-subtitle">Coordinate &amp; Geometry Utilities</span>
+          <span className="topbar-subtitle">Coordinate &amp; geometry workspace</span>
         </div>
         <div className="topbar-right">
-          <span className="theme-label">{theme === 'dark' ? 'Dark' : 'Light'}</span>
+          <span className="theme-label">{theme === 'dark' ? 'Night mode' : 'Day mode'}</span>
           <button
             className="theme-toggle"
             onClick={() => setTheme(t => t === 'dark' ? 'light' : 'dark')}
@@ -97,7 +99,7 @@ function App() {
         aria-hidden={!drawerOpen}
       >
         <div className="drawer-header">
-          <span className="drawer-title">Tools</span>
+          <span className="drawer-title">Navigation</span>
           <button
             className="drawer-close"
             onClick={() => setDrawerOpen(false)}
@@ -107,9 +109,10 @@ function App() {
           </button>
         </div>
         <nav className="drawer-nav">
-          {tabs.map((tab) => (
+          {tabs.map((tab, index) => (
+            <div key={tab.id} className="drawer-tab-wrap">
+              {(index === 0 || tabs[index - 1].group !== tab.group) && <span className="drawer-group-label">{tab.group}</span>}
             <button
-              key={tab.id}
               className={`drawer-tab ${activeTab === tab.id ? 'active' : ''}`}
               onClick={() => setActiveTab(tab.id)}
               aria-current={activeTab === tab.id ? 'page' : undefined}
@@ -121,6 +124,7 @@ function App() {
               </div>
               {activeTab === tab.id && <span className="drawer-tab-check" aria-hidden="true">✓</span>}
             </button>
+            </div>
           ))}
         </nav>
       </div>
@@ -129,10 +133,14 @@ function App() {
       <div className="app-body">
         {/* ── Sidebar (desktop only) ── */}
         <nav className="sidebar" aria-label="Navigation">
-          <span className="sidebar-section-label">Tools</span>
-          {tabs.map((tab) => (
+          <div className="sidebar-brand-note">
+            <span className="sidebar-brand-kicker">Geospatial utilities</span>
+            <span className="sidebar-brand-title">Your field desk</span>
+          </div>
+          {tabs.map((tab, index) => (
+            <div key={tab.id} className="sidebar-tab-wrap">
+              {(index === 0 || tabs[index - 1].group !== tab.group) && <span className="sidebar-section-label">{tab.group}</span>}
             <button
-              key={tab.id}
               className={`tab-button ${activeTab === tab.id ? 'active' : ''}`}
               onClick={() => setActiveTab(tab.id)}
               aria-current={activeTab === tab.id ? 'page' : undefined}
@@ -141,15 +149,21 @@ function App() {
               <span className="tab-icon" aria-hidden="true">{tab.icon}</span>
               <span className="tab-label">{tab.label}</span>
             </button>
+            </div>
           ))}
         </nav>
 
         {/* ── Main content ── */}
-        <main className="app-content" id="main-content">
-          {/* Mobile breadcrumb showing active tool */}
-          <div className="mobile-active-tool" aria-hidden="true">
-            <span>{activeTabObj?.icon}</span>
-            <span>{activeTabObj?.label}</span>
+        <main className={`app-content ${activeTab === 'geojson-viewer' ? 'geoio-page' : ''}`} id="main-content">
+          <div className="workspace-context">
+            <div>
+              <span className="workspace-eyebrow">Active utility</span>
+              <div className="workspace-title-row">
+                <span className="workspace-tool-icon" aria-hidden="true">{activeTabObj?.icon}</span>
+                <span className="workspace-tool-name">{activeTabObj?.label}</span>
+              </div>
+            </div>
+            <span className="workspace-status"><i /> Ready</span>
           </div>
           <Suspense fallback={<div className="lazy-loading">Loading…</div>}>
             {activeTab === 'bbox-to-latlong'      && <BBoxToLatLong />}
@@ -166,7 +180,7 @@ function App() {
       <footer className="app-footer">
         <span className="footer-copy">© {new Date().getFullYear()} Geo Tools</span>
         <span className="footer-divider">·</span>
-        <span className="footer-credit">Developed by <strong>Rafe Nakhuda</strong></span>
+        <span className="footer-credit">Built by <strong>Rafe Nakhuda</strong></span>
         <span className="footer-divider">·</span>
         <span className="footer-version">v1.1</span>
       </footer>

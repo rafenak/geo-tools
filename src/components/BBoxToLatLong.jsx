@@ -2,14 +2,12 @@ import { useState, useMemo, useRef, useEffect } from 'react'
 import { MapContainer, TileLayer, Rectangle, Marker, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
-import markerIcon from 'leaflet/dist/images/marker-icon.png'
-import markerShadow from 'leaflet/dist/images/marker-shadow.png'
 
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIcon2x,
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow,
+const pointIcon = L.divIcon({
+  className: 'coordinate-map-pin',
+  html: '<span></span>',
+  iconSize: [24, 24],
+  iconAnchor: [12, 12],
 })
 
 // Fits/pans the map whenever the parsed bbox changes, without remounting the map
@@ -183,7 +181,7 @@ function BBoxToLatLong() {
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           {rectBounds && <Rectangle bounds={rectBounds} pathOptions={{ color: '#6d6af6', weight: 2, fillOpacity: 0.12 }} />}
-          {centerPoint && <Marker position={centerPoint} />}
+          {centerPoint && <Marker position={centerPoint} icon={pointIcon} />}
           <MapSync bounds={rectBounds} />
         </MapContainer>
       </div>

@@ -100,16 +100,49 @@ function MapSelectionFocus({ selectedFeatureIndex, featureLayerRef }) {
   return null
 }
 
-function DrawControls({ featureGroupRef, onChange }) {
+// Custom pin so drawn markers render reliably (leaflet's default raster icon path breaks under Vite)
+const drawMarkerIcon = L.divIcon({
+  className: 'geoio-marker-pin',
+  html: '<span></span>',
+  iconSize: [22, 22],
+  iconAnchor: [11, 20],
+})
+
+// Runs the draw/edit engine without Leaflet's built-in on-map toolbar — buttons live outside the map instead
+function DrawEngine({ featureGroupRef, onChange, onDrawFinished, registerApi }) {
   const map = useMap()
+  const activeHandlerRef = useRef(null)
+  const editHandlerRef = useRef(null)
+  const deleteHandlerRef = useRef(null)
 
   useEffect(() => {
     const featureGroup = featureGroupRef.current
     if (!featureGroup) return undefined
 
     let isCancelled = false
-    let drawControl = null
     let onCreated = null
+
+    const stopActive = () => {
+      if (activeHandlerRef.current) {
+        try { activeHandlerRef.current.disable() } catch (_) {}
+        activeHandlerRef.current = null
+      }
+      if (map.dragging) map.dragging.enable()
+    }
+
+    const stopEdit = () => {
+      if (editHandlerRef.current) {
+        try { editHandlerRef.current.disable() } catch (_) {}
+        editHandlerRef.current = null
+      }
+    }
+
+    const stopDelete = () => {
+      if (deleteHandlerRef.current) {
+        try { deleteHandlerRef.current.disable() } catch (_) {}
+        deleteHandlerRef.current = null
+      }
+    }
 
     const setup = async () => {
       if (typeof window !== 'undefined' && !window.L) {
@@ -119,52 +152,115 @@ function DrawControls({ featureGroupRef, onChange }) {
       await import('leaflet-draw')
       if (isCancelled) return
 
-      if (!L?.Control?.Draw || !L?.Draw?.Event) {
+      if (!L?.Draw?.Event) {
         console.error('leaflet-draw plugin did not initialize correctly')
         return
       }
 
-      drawControl = new L.Control.Draw({
-        position: 'topleft',
-        edit: {
-          featureGroup,
-        },
-        draw: {
-          polyline: true,
-          polygon: true,
-          rectangle: true,
-          circle: true,
-          marker: true,
-          circlemarker: true,
-        },
-      })
-
-      map.addControl(drawControl)
-
       onCreated = (event) => {
         featureGroup.addLayer(event.layer)
+        activeHandlerRef.current = null
         onChange()
+        onDrawFinished()
       }
 
       map.on(L.Draw.Event.CREATED, onCreated)
       map.on(L.Draw.Event.EDITED, onChange)
       map.on(L.Draw.Event.DELETED, onChange)
+
+      const shapeHandlers = {
+        marker: () => new L.Draw.Marker(map, { icon: drawMarkerIcon }),
+        circlemarker: () => new L.Draw.CircleMarker(map, {}),
+        polyline: () => new L.Draw.Polyline(map, {}),
+        polygon: () => new L.Draw.Polygon(map, {}),
+        rectangle: () => new L.Draw.Rectangle(map, {}),
+        circle: () => new L.Draw.Circle(map, {}),
+      }
+
+      registerApi({
+        startDraw: (type) => {
+          stopActive()
+          stopEdit()
+          stopDelete()
+          const factory = shapeHandlers[type]
+          if (!factory) return
+          if (map.dragging) map.dragging.disable()
+          const handler = factory()
+          handler.enable()
+          activeHandlerRef.current = handler
+        },
+        stopActive,
+        // Multi-click shapes (line/polygon) need an explicit finish — mirrors leaflet-draw's own "Finish" action
+        finishShape: () => activeHandlerRef.current?.completeShape?.(),
+        undoVertex: () => activeHandlerRef.current?.deleteLastVertex?.(),
+        toggleEdit: (enable) => {
+          stopActive()
+          stopDelete()
+          if (enable) {
+            editHandlerRef.current = new L.EditToolbar.Edit(map, { featureGroup })
+            editHandlerRef.current.enable()
+          } else {
+            stopEdit()
+          }
+        },
+        saveEdit: () => {
+          if (editHandlerRef.current) {
+            editHandlerRef.current.save()
+            stopEdit()
+            onChange()
+          }
+        },
+        toggleDelete: (enable) => {
+          stopActive()
+          stopEdit()
+          if (enable) {
+            deleteHandlerRef.current = new L.EditToolbar.Delete(map, { featureGroup })
+            deleteHandlerRef.current.enable()
+          } else {
+            stopDelete()
+          }
+        },
+        saveDelete: () => {
+          if (deleteHandlerRef.current) {
+            deleteHandlerRef.current.save()
+            stopDelete()
+            onChange()
+          }
+        },
+      })
     }
 
     setup()
 
     return () => {
       isCancelled = true
+      stopActive()
+      stopEdit()
+      stopDelete()
       if (L?.Draw?.Event) {
         if (onCreated) map.off(L.Draw.Event.CREATED, onCreated)
         map.off(L.Draw.Event.EDITED, onChange)
         map.off(L.Draw.Event.DELETED, onChange)
       }
-      if (drawControl) map.removeControl(drawControl)
     }
-  }, [map, featureGroupRef, onChange])
+  }, [map, featureGroupRef, onChange, onDrawFinished, registerApi])
 
   return null
+}
+
+// Consistent color per geometry type — used by the feature list, table, and map styling
+const GEOMETRY_COLORS = {
+  Point: '#e07a3f',
+  MultiPoint: '#e07a3f',
+  LineString: '#22a6d6',
+  MultiLineString: '#22a6d6',
+  Polygon: '#5651e0',
+  MultiPolygon: '#5651e0',
+  GeometryCollection: '#8a8fa3',
+}
+
+function geometryColor(type) {
+  return GEOMETRY_COLORS[type] || '#8a8fa3'
 }
 
 const EXAMPLE = {
@@ -239,11 +335,13 @@ function GeoJSONViewer() {
   const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [interactionMode, setInteractionMode] = useState(null)
   const geojsonKeyRef = useRef(0)
   const featureGroupRef = useRef(null)
   const fileInputRef = useRef(null)
   const dragCounterRef = useRef(0)
   const featureLayerRef = useRef(new Map())
+  const drawApiRef = useRef(null)
 
   const featureCollection = useMemo(() => geojson ?? { type: 'FeatureCollection', features: [] }, [geojson])
 
@@ -298,6 +396,50 @@ function GeoJSONViewer() {
     }
   }, [])
 
+  const registerDrawApi = useCallback((api) => {
+    drawApiRef.current = api
+  }, [])
+
+  // A single shape auto-finishes and disables itself, so clear the active button state
+  const handleDrawFinished = useCallback(() => {
+    setInteractionMode(null)
+  }, [])
+
+  const selectDrawTool = (type) => {
+    if (interactionMode === type) {
+      drawApiRef.current?.stopActive()
+      setInteractionMode(null)
+      return
+    }
+    drawApiRef.current?.startDraw(type)
+    setInteractionMode(type)
+  }
+
+  const toggleEditMode = () => {
+    const next = interactionMode === 'edit' ? null : 'edit'
+    drawApiRef.current?.toggleEdit(next === 'edit')
+    setInteractionMode(next)
+  }
+
+  const toggleDeleteMode = () => {
+    const next = interactionMode === 'delete' ? null : 'delete'
+    drawApiRef.current?.toggleDelete(next === 'delete')
+    setInteractionMode(next)
+  }
+
+  const confirmInteraction = () => {
+    if (interactionMode === 'edit') drawApiRef.current?.saveEdit()
+    if (interactionMode === 'delete') drawApiRef.current?.saveDelete()
+    setInteractionMode(null)
+  }
+
+  const cancelInteraction = () => {
+    drawApiRef.current?.stopActive()
+    drawApiRef.current?.toggleEdit(false)
+    drawApiRef.current?.toggleDelete(false)
+    setInteractionMode(null)
+  }
+
   const loadExample = () => {
     const next = JSON.stringify(EXAMPLE, null, 2)
     setGeojsonText(next)
@@ -317,6 +459,8 @@ function GeoJSONViewer() {
     if (!group) return
 
     const nextCollection = featureCollectionFromGroup(group)
+    // Drop the raw drawn/edited layers — the <GeoJSON> re-render below repopulates the group from state
+    group.clearLayers()
     syncTextAndMap(nextCollection)
     setError(null)
   }, [syncTextAndMap])
@@ -475,12 +619,11 @@ function GeoJSONViewer() {
   return (
     <div className="tool-container geoio-layout">
       <div className="geoio-topbar">
-        <div>
+        <div className="geoio-heading">
           <h2>GeoJSON Viewer</h2>
-          <p className="description">Precision editor inspired by geojson.io</p>
+          <span className="geoio-feature-badge">{featureCount.toLocaleString()} {featureCount === 1 ? 'feature' : 'features'}</span>
         </div>
         <div className="geoio-toolbar-actions">
-          <button onClick={triggerImport} className="btn-secondary" disabled={loading}>Import</button>
           <button onClick={exportFile} className="btn-secondary" disabled={loading || featureCount === 0}>Export</button>
           <button onClick={loadExample} className="btn-secondary" disabled={loading}>Example</button>
           <button onClick={clearAll} className="btn-secondary" disabled={loading}>Clear</button>
@@ -531,11 +674,17 @@ function GeoJSONViewer() {
         </div>
 
         <aside className={`geoio-left ${mobilePane === 'features' ? 'is-mobile-active' : ''}`}>
-          <div className="geoio-panel-header">Features ({featureCount.toLocaleString()})</div>
-          <div className="geoio-left-hint">Draw on map or drop GeoJSON file anywhere in this editor.</div>
+          <div className="geoio-panel-header">Layers <span>{featureCount.toLocaleString()}</span></div>
+          <div className="geoio-import-panel">
+            <p>Draw on the map, paste GeoJSON, or import a file.</p>
+            <button onClick={triggerImport} className="btn-primary" disabled={loading}>Import GeoJSON</button>
+          </div>
           <div className="geoio-feature-list">
             {featureCollection.features.length === 0 && (
-              <div className="geoio-empty">No features yet</div>
+              <div className="geoio-empty">
+                <span className="geoio-empty-icon" aria-hidden="true">◈</span>
+                No layers yet—draw on the map or import a file to get started.
+              </div>
             )}
             {featureCollection.features.map((feature, index) => {
               const geometryLabel = feature?.geometry?.type ?? 'Unknown'
@@ -546,8 +695,11 @@ function GeoJSONViewer() {
                   className={`geoio-feature-item ${selectedFeatureIndex === index ? 'active' : ''}`}
                   onClick={() => selectFeature(index)}
                 >
-                  <span>{geometryLabel}</span>
-                  <strong>{label}</strong>
+                  <span className="geoio-dot" style={{ background: geometryColor(geometryLabel) }} aria-hidden="true" />
+                  <span className="geoio-feature-item-text">
+                    <strong>{label}</strong>
+                    <em>{geometryLabel}</em>
+                  </span>
                 </button>
               )
             })}
@@ -573,16 +725,58 @@ function GeoJSONViewer() {
               </button>
             </div>
             <div className="geoio-map-meta">
-              <span>Type: FeatureCollection</span>
-              <span>Geometry: {geometryTypes.length ? geometryTypes.join(', ') : 'None'}</span>
+              <span>{featureCount.toLocaleString()} features</span>
+              <span>{geometryTypes.length ? geometryTypes.join(', ') : 'No geometry'}</span>
             </div>
           </div>
+
+          <div className="geoio-draw-toolbar" role="toolbar" aria-label="Drawing tools">
+            <div className="geoio-draw-tools">
+              <button className={interactionMode === 'marker' ? 'active' : ''} onClick={() => selectDrawTool('marker')} disabled={loading} title="Draw a marker">Marker</button>
+              <button className={interactionMode === 'circlemarker' ? 'active' : ''} onClick={() => selectDrawTool('circlemarker')} disabled={loading} title="Draw a point">Point</button>
+              <button className={interactionMode === 'polyline' ? 'active' : ''} onClick={() => selectDrawTool('polyline')} disabled={loading} title="Draw a line">Line</button>
+              <button className={interactionMode === 'polygon' ? 'active' : ''} onClick={() => selectDrawTool('polygon')} disabled={loading} title="Draw a polygon">Polygon</button>
+              <button className={interactionMode === 'rectangle' ? 'active' : ''} onClick={() => selectDrawTool('rectangle')} disabled={loading} title="Draw a rectangle">Rectangle</button>
+              <button className={interactionMode === 'circle' ? 'active' : ''} onClick={() => selectDrawTool('circle')} disabled={loading} title="Draw a circle">Circle</button>
+              {(interactionMode === 'polyline' || interactionMode === 'polygon') && (
+                <>
+                  <button className="geoio-draw-confirm" onClick={() => drawApiRef.current?.finishShape()}>Finish</button>
+                  <button onClick={() => drawApiRef.current?.undoVertex()}>Undo point</button>
+                </>
+              )}
+            </div>
+            <div className="geoio-draw-tools">
+              <button className={interactionMode === 'edit' ? 'active' : ''} onClick={toggleEditMode} disabled={loading || featureCount === 0} title="Edit layers">Edit</button>
+              <button className={interactionMode === 'delete' ? 'active' : ''} onClick={toggleDeleteMode} disabled={loading || featureCount === 0} title="Delete layers">Delete</button>
+              {(interactionMode === 'edit' || interactionMode === 'delete') && (
+                <>
+                  <button className="geoio-draw-confirm" onClick={confirmInteraction}>Save</button>
+                  <button onClick={cancelInteraction}>Cancel</button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {interactionMode && !['edit', 'delete'].includes(interactionMode) && (
+            <div className="geoio-draw-status" aria-live="polite">
+              {interactionMode === 'rectangle' ? 'Drag on the map to draw a rectangle.' :
+                interactionMode === 'circle' ? 'Drag on the map to draw a circle.' :
+                  interactionMode === 'marker' || interactionMode === 'circlemarker' ? 'Click the map to place a point.' :
+                    'Click on the map to add points, then select Finish.'}
+              <button onClick={cancelInteraction}>Cancel</button>
+            </div>
+          )}
 
           <div className="geoio-map-wrapper">
             <MapContainer center={[0, 0]} zoom={2} style={{ height: '100%', width: '100%' }}>
               <TileLayer attribution={tileAttribution} url={tileUrl} />
               <FeatureGroup ref={featureGroupRef}>
-                <DrawControls featureGroupRef={featureGroupRef} onChange={syncFromLayers} />
+                <DrawEngine
+                  featureGroupRef={featureGroupRef}
+                  onChange={syncFromLayers}
+                  onDrawFinished={handleDrawFinished}
+                  registerApi={registerDrawApi}
+                />
                 <GeoJSON
                   key={`${geojsonKeyRef.current}-${selectedFeatureIndex ?? 'none'}`}
                   data={renderCollection}
@@ -611,16 +805,21 @@ function GeoJSONViewer() {
           </div>
 
           <div className="geoio-right-search">
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Search feature, geometry, property"
-            />
             {rightTab === 'json' && (
-              <button onClick={() => applyTextToMap()} className="btn-primary" disabled={loading || !geojsonText.trim()}>
-                {loading ? 'Applying…' : 'Apply JSON'}
-              </button>
+              <>
+                <span className="geoio-editor-label">Feature collection</span>
+                <button onClick={() => applyTextToMap()} className="btn-primary" disabled={loading || !geojsonText.trim()}>
+                  {loading ? 'Applying…' : 'Apply changes'}
+                </button>
+              </>
+            )}
+            {rightTab === 'table' && (
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Filter features"
+              />
             )}
           </div>
 
@@ -637,7 +836,7 @@ function GeoJSONViewer() {
                 <thead>
                   <tr>
                     <th>Geometry</th>
-                    <th>sequence</th>
+                    <th>Seq</th>
                     {tableColumns.map((column) => (
                       <th key={`head-${column}`}>{column}</th>
                     ))}
@@ -656,7 +855,10 @@ function GeoJSONViewer() {
                         className={selectedFeatureIndex === row.index ? 'active' : ''}
                         onClick={() => selectFeature(row.index)}
                       >
-                        <td>{row.geometry}</td>
+                        <td>
+                          <span className="geoio-dot" style={{ background: geometryColor(row.geometry) }} aria-hidden="true" />
+                          {row.geometry}
+                        </td>
                         <td>{row.index + 1}</td>
                         {tableColumns.map((column) => {
                           const value = row.properties[column]
@@ -678,6 +880,7 @@ function GeoJSONViewer() {
 
           {activeFeature && (
             <div className="geoio-active-feature">
+              <span className="geoio-dot" style={{ background: geometryColor(activeFeature?.geometry?.type) }} aria-hidden="true" />
               Selected #{selectedFeatureIndex + 1} · {activeFeature?.geometry?.type ?? 'Unknown'}
             </div>
           )}
