@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">Geo Tools - Free Online GIS Utilities</title>
+  <desc id="desc">Coordinate conversion, GeoJSON editing, map measurement, geometry analysis, and GIS file conversion.</desc>
+  <rect width="1200" height="630" fill="#102a43"/>
+  <path d="M0 500 360 280l220 90 260-180 360 150v290H0Z" fill="#0b3d4f"/>
+  <path d="M0 548 340 350l245 100 275-164 340 120" fill="none" stroke="#18a999" stroke-width="5" opacity=".8"/>
+  <circle cx="190" cy="190" r="92" fill="none" stroke="#d9f0ee" stroke-width="12"/>
+  <path d="m222 145-31 73-73 31 31-73 73-31Z" fill="#18a999" stroke="#d9f0ee" stroke-width="7" stroke-linejoin="round"/>
+  <circle cx="190" cy="190" r="12" fill="#f6c85f"/>
+  <text x="340" y="205" fill="#f4f7f8" font-family="Georgia, serif" font-size="78" font-weight="700">Geo Tools</text>
+  <text x="345" y="275" fill="#a9d9d4" font-family="Arial, sans-serif" font-size="32">Coordinate and geometry workspace</text>
+  <text x="345" y="430" fill="#f4f7f8" font-family="Arial, sans-serif" font-size="28">GeoJSON  •  UTM  •  KML  •  Routes  •  GIS analysis</text>
+</svg>

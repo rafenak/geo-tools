@@ -9,6 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@turf/turf": "^7.4.0",
     "leaflet": "^1.9.4",
     "leaflet-draw": "^1.0.4",
     "maplibre-gl": "^5.23.0",

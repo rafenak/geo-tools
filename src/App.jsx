@@ -3,29 +3,42 @@ import './App.css'
 
 const BBoxToLatLong      = lazy(() => import('./components/BBoxToLatLong'))
 const LatLongToBBox      = lazy(() => import('./components/LatLongToBBox'))
+const MapPlotter         = lazy(() => import('./components/MapPlotter'))
+const GeoAnalysis        = lazy(() => import('./components/GeoAnalysis'))
+const AdvancedTools      = lazy(() => import('./components/AdvancedTools'))
 const GeoJSONViewer      = lazy(() => import('./components/GeoJSONViewer'))
 const WKTViewer          = lazy(() => import('./components/WKTViewer'))
 const CoordinateTransform = lazy(() => import('./components/CoordinateTransform'))
 const ShapefileViewer    = lazy(() => import('./components/ShapefileViewer'))
+const HowToUse           = lazy(() => import('./components/HowToUse'))
 
 const tabs = [
   { id: 'bbox-to-latlong',      icon: '▣', label: 'BBox → Lat/Long',       desc: 'Bounding box to center point', group: 'Coordinates' },
   { id: 'latlong-to-bbox',      icon: '⌖', label: 'Lat/Long → BBox',       desc: 'Coordinates to bounding box', group: 'Coordinates' },
+  { id: 'map-plotter',           icon: '⊙', label: 'Map Plotter',            desc: 'Pick points and plot bounding boxes', group: 'Coordinates' },
+  { id: 'geo-analysis',          icon: '⌁', label: 'Measure & Convert',       desc: 'Measure and prepare geospatial data', group: 'Coordinates' },
   { id: 'coordinate-transform', icon: '↔', label: 'Transform Coords',      desc: 'Convert between projections', group: 'Coordinates' },
+  { id: 'advanced-tools',        icon: '◇', label: 'Advanced GIS',            desc: 'Geometry, routes, and file conversion', group: 'Data tools' },
   { id: 'geojson-viewer',       icon: '◫', label: 'GeoJSON Viewer',        desc: 'Visualize and edit GeoJSON', group: 'Data tools' },
   { id: 'wkt-viewer',           icon: '◇', label: 'WKT Viewer',            desc: 'Well-known text geometry', group: 'Data tools' },
   { id: 'shapefile-viewer',     icon: '▤', label: 'Shapefile Viewer',      desc: 'Visualize .shp + .dbf files', group: 'Data tools' },
+  { id: 'how-to-use',           icon: '?',  label: 'How to Use',            desc: 'Guidance for every utility', group: 'Help' },
 ]
 
 function App() {
-  const [activeTab, setActiveTab] = useState('bbox-to-latlong')
+  const [activeTab, setActiveTab] = useState(() => localStorage.getItem('activeTab') || 'bbox-to-latlong')
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
     localStorage.setItem('theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    localStorage.setItem('activeTab', activeTab)
+  }, [activeTab])
 
   // Close drawer on route change or Escape key
   useEffect(() => { setDrawerOpen(false) }, [activeTab])
@@ -42,9 +55,13 @@ function App() {
   }, [drawerOpen])
 
   const activeTabObj = tabs.find(t => t.id === activeTab)
+  const selectTab = (tabId) => {
+    setActiveTab(tabId)
+    setDrawerOpen(false)
+  }
 
   return (
-    <div className="app">
+    <div className={`app ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
       {/* ── Header ── */}
       <header className="topbar">
         {/* Hamburger — mobile only */}
@@ -61,6 +78,14 @@ function App() {
         </button>
 
         <div className="topbar-brand">
+          <button
+            className="sidebar-toggle"
+            onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+            aria-label={sidebarCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar'}
+            title={sidebarCollapsed ? 'Show navigation sidebar' : 'Hide navigation sidebar'}
+          >
+            <span aria-hidden="true">☰</span>
+          </button>
           <span className="topbar-brand-icon" aria-hidden="true">
             <span className="brand-compass" />
           </span>
@@ -114,7 +139,7 @@ function App() {
               {(index === 0 || tabs[index - 1].group !== tab.group) && <span className="drawer-group-label">{tab.group}</span>}
             <button
               className={`drawer-tab ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => selectTab(tab.id)}
               aria-current={activeTab === tab.id ? 'page' : undefined}
             >
               <span className="drawer-tab-icon" aria-hidden="true">{tab.icon}</span>
@@ -142,7 +167,7 @@ function App() {
               {(index === 0 || tabs[index - 1].group !== tab.group) && <span className="sidebar-section-label">{tab.group}</span>}
             <button
               className={`tab-button ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => selectTab(tab.id)}
               aria-current={activeTab === tab.id ? 'page' : undefined}
               title={tab.desc}
             >
@@ -168,21 +193,29 @@ function App() {
           <Suspense fallback={<div className="lazy-loading">Loading…</div>}>
             {activeTab === 'bbox-to-latlong'      && <BBoxToLatLong />}
             {activeTab === 'latlong-to-bbox'      && <LatLongToBBox />}
+            {activeTab === 'map-plotter'           && <MapPlotter />}
+            {activeTab === 'geo-analysis'          && <GeoAnalysis />}
+            {activeTab === 'advanced-tools'        && <AdvancedTools />}
             {activeTab === 'geojson-viewer'       && <GeoJSONViewer />}
             {activeTab === 'wkt-viewer'           && <WKTViewer />}
             {activeTab === 'coordinate-transform' && <CoordinateTransform />}
             {activeTab === 'shapefile-viewer'     && <ShapefileViewer />}
+            {activeTab === 'how-to-use'           && <HowToUse />}
           </Suspense>
         </main>
       </div>
 
       {/* ── Footer ── */}
       <footer className="app-footer">
-        <span className="footer-copy">© {new Date().getFullYear()} Geo Tools</span>
-        <span className="footer-divider">·</span>
-        <span className="footer-credit">Built by <strong>Rafe Nakhuda</strong></span>
-        <span className="footer-divider">·</span>
-        <span className="footer-version">v1.1</span>
+        <div className="footer-inner">
+          <span className="footer-brand"><span className="footer-brand-mark" aria-hidden="true">+</span><strong>Geo Tools</strong></span>
+          <span className="footer-copy">© {new Date().getFullYear()}</span>
+          <span className="footer-divider" aria-hidden="true">/</span>
+          <span className="footer-credit">Built by <strong>Rafe Nakhuda</strong></span>
+          <span className="footer-note">Browser-first GIS workspace</span>
+          <span className="footer-status"><i aria-hidden="true" /> Ready</span>
+          <span className="footer-version">v1.1</span>
+        </div>
       </footer>
     </div>
   )

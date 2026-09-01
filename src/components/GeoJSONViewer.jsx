@@ -259,6 +259,19 @@ const GEOMETRY_COLORS = {
   GeometryCollection: '#8a8fa3',
 }
 
+const MAP_FEATURE_COLOR = '#0b8f87'
+const MAP_SELECTED_COLOR = '#2563eb'
+
+function featureStrokeColor(feature) {
+  const stroke = feature?.properties?.stroke
+  if (typeof stroke !== 'string') return MAP_FEATURE_COLOR
+
+  const normalized = stroke.trim()
+  return /^#[0-9a-f]{3,8}$/i.test(normalized) || /^(rgb|hsl)a?\(/i.test(normalized)
+    ? normalized
+    : MAP_FEATURE_COLOR
+}
+
 function geometryColor(type) {
   return GEOMETRY_COLORS[type] || '#8a8fa3'
 }
@@ -365,11 +378,12 @@ function GeoJSONViewer() {
   const styleFeature = useCallback((feature) => {
     const idx = feature?.properties?.__geoioIndex
     const isSelected = idx === selectedFeatureIndex
+    const color = isSelected ? MAP_SELECTED_COLOR : featureStrokeColor(feature)
     return {
-      color: isSelected ? '#18a058' : '#1f6fff',
+      color,
       weight: isSelected ? 5 : 3,
       opacity: 0.95,
-      fillColor: isSelected ? '#18a058' : '#2f80ed',
+      fillColor: color,
       fillOpacity: isSelected ? 0.22 : 0.14,
     }
   }, [selectedFeatureIndex])
@@ -377,11 +391,12 @@ function GeoJSONViewer() {
   const pointToLayer = useCallback((feature, latlng) => {
     const idx = feature?.properties?.__geoioIndex
     const isSelected = idx === selectedFeatureIndex
+    const color = isSelected ? MAP_SELECTED_COLOR : featureStrokeColor(feature)
     return L.circleMarker(latlng, {
       radius: isSelected ? 8 : 6,
-      color: isSelected ? '#18a058' : '#1f6fff',
+      color,
       weight: 2,
-      fillColor: isSelected ? '#18a058' : '#2f80ed',
+      fillColor: color,
       fillOpacity: 0.78,
     })
   }, [selectedFeatureIndex])

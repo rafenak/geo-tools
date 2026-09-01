@@ -17,6 +17,8 @@ function CoordinateTransform() {
     { code: 'EPSG:3395', name: 'World Mercator', def: '+proj=merc +lon_0=0 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs' },
     { code: 'EPSG:32633', name: 'WGS 84 / UTM zone 33N', def: '+proj=utm +zone=33 +datum=WGS84 +units=m +no_defs' },
     { code: 'AUTO:42004', name: 'AUTO Transverse Mercator', def: '+proj=tmerc +lat_0=0 +lon_0=0 +k=0.9996 +x_0=500000 +y_0=0 +datum=WGS84 +units=m +no_defs' },
+    ...Array.from({ length: 60 }, (_, index) => ({ code: `EPSG:${32601 + index}`, name: `WGS 84 / UTM zone ${index + 1}N`, def: `+proj=utm +zone=${index + 1} +datum=WGS84 +units=m +no_defs` })),
+    ...Array.from({ length: 60 }, (_, index) => ({ code: `EPSG:${32701 + index}`, name: `WGS 84 / UTM zone ${index + 1}S`, def: `+proj=utm +zone=${index + 1} +south +datum=WGS84 +units=m +no_defs` })),
   ]
 
   const transformCoordinates = () => {
