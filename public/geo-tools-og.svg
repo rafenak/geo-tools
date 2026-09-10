@@ -1,13 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
   <title id="title">Geo Tools - Free Online GIS Utilities</title>
   <desc id="desc">Coordinate conversion, GeoJSON editing, map measurement, geometry analysis, and GIS file conversion.</desc>
-  <rect width="1200" height="630" fill="#102a43"/>
-  <path d="M0 500 360 280l220 90 260-180 360 150v290H0Z" fill="#0b3d4f"/>
-  <path d="M0 548 340 350l245 100 275-164 340 120" fill="none" stroke="#18a999" stroke-width="5" opacity=".8"/>
-  <circle cx="190" cy="190" r="92" fill="none" stroke="#d9f0ee" stroke-width="12"/>
-  <path d="m222 145-31 73-73 31 31-73 73-31Z" fill="#18a999" stroke="#d9f0ee" stroke-width="7" stroke-linejoin="round"/>
-  <circle cx="190" cy="190" r="12" fill="#f6c85f"/>
-  <text x="340" y="205" fill="#f4f7f8" font-family="Georgia, serif" font-size="78" font-weight="700">Geo Tools</text>
-  <text x="345" y="275" fill="#a9d9d4" font-family="Arial, sans-serif" font-size="32">Coordinate and geometry workspace</text>
-  <text x="345" y="430" fill="#f4f7f8" font-family="Arial, sans-serif" font-size="28">GeoJSON  •  UTM  •  KML  •  Routes  •  GIS analysis</text>
+  <rect width="1200" height="630" fill="#111111"/>
+  <path d="M0 84H1200M0 504H1200M72 0V630M774 84V630M1128 84V630" stroke="#f6f6f2" stroke-opacity=".26" stroke-width="2"/>
+  <rect x="72" y="84" width="18" height="420" fill="#ff3b21"/>
+  <rect x="126" y="130" width="100" height="100" fill="#ff3b21"/>
+  <circle cx="176" cy="180" r="31" fill="#f6f6f2"/>
+  <path d="m176 151 19 29-19 29-19-29 19-29Z" fill="#161616"/>
+  <path d="m176 151 19 29h-38l19-29Z" fill="#f6f6f2"/>
+  <circle cx="176" cy="180" r="6" fill="#ff3b21"/>
+  <text x="126" y="286" fill="#ff3b21" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="4">PRECISE SPATIAL UTILITIES</text>
+  <text x="126" y="390" fill="#f6f6f2" font-family="Arial, Helvetica, sans-serif" font-size="110" font-weight="800" letter-spacing="-5">GEO TOOLS</text>
+  <text x="132" y="448" fill="#b9b9b2" font-family="Arial, Helvetica, sans-serif" font-size="28">Coordinates, geometry, and data tools in your browser.</text>
+  <text x="126" y="566" fill="#f6f6f2" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" letter-spacing="2">GEOJSON</text>
+  <text x="315" y="566" fill="#f6f6f2" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" letter-spacing="2">UTM</text>
+  <text x="440" y="566" fill="#f6f6f2" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" letter-spacing="2">KML</text>
+  <text x="560" y="566" fill="#f6f6f2" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" letter-spacing="2">ROUTES</text>
+  <path d="M810 164h248v248H810z" fill="#5c9dff"/>
+  <path d="M810 164l248 248M1058 164 810 412M934 164v248M810 288h248" stroke="#111111" stroke-width="3"/>
+  <circle cx="934" cy="288" r="16" fill="#ff3b21" stroke="#f6f6f2" stroke-width="5"/>
+  <path d="M834 462h270M834 494h196M834 526h228" stroke="#f6f6f2" stroke-width="4" stroke-opacity=".7"/>
+  <text x="810" y="128" fill="#f6f6f2" font-family="Arial, Helvetica, sans-serif" font-size="16" font-weight="700" letter-spacing="3">01 / FIELD SUITE</text>
 </svg>

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, useEffect, useCallback } from 'react'
+import { useMemo, useRef, useState, useEffect, useCallback, useDeferredValue } from 'react'
 import { MapContainer, TileLayer, GeoJSON, FeatureGroup, useMap } from 'react-leaflet'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -261,6 +261,50 @@ const GEOMETRY_COLORS = {
 
 const MAP_FEATURE_COLOR = '#0b8f87'
 const MAP_SELECTED_COLOR = '#2563eb'
+const FEATURE_ROW_HEIGHT = 58
+const TABLE_ROW_HEIGHT = 35
+const VIRTUAL_LIST_OVERSCAN = 8
+
+const BASEMAPS = {
+  osm: {
+    label: 'Streets',
+    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    tiles: [
+      'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png',
+      'https://c.tile.openstreetmap.org/{z}/{x}/{y}.png',
+    ],
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  },
+  satellite: {
+    label: 'Satellite',
+    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+    attribution: 'Tiles &copy; Esri',
+  },
+  terrain: {
+    label: 'Terrain',
+    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+    tiles: [
+      'https://a.tile.opentopomap.org/{z}/{x}/{y}.png',
+      'https://b.tile.opentopomap.org/{z}/{x}/{y}.png',
+      'https://c.tile.opentopomap.org/{z}/{x}/{y}.png',
+    ],
+    attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+  },
+  light: {
+    label: 'Light',
+    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+    tiles: ['https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'],
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  },
+  dark: {
+    label: 'Dark',
+    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+    tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'],
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+  },
+}
 
 function featureStrokeColor(feature) {
   const stroke = feature?.properties?.stroke
@@ -274,6 +318,32 @@ function featureStrokeColor(feature) {
 
 function geometryColor(type) {
   return GEOMETRY_COLORS[type] || '#8a8fa3'
+}
+
+function MapFeatureSelection({ selectedFeatureIndex, featureLayerRef }) {
+  const previousSelectionRef = useRef(null)
+
+  useEffect(() => {
+    const updateLayer = (index, isSelected) => {
+      if (index === null) return
+      const layer = featureLayerRef.current.get(index)
+      if (!layer?.setStyle) return
+
+      const color = isSelected ? MAP_SELECTED_COLOR : featureStrokeColor(layer.feature)
+      layer.setStyle({
+        color,
+        weight: isSelected ? 5 : 3,
+        fillColor: color,
+        fillOpacity: isSelected ? 0.22 : 0.14,
+      })
+    }
+
+    updateLayer(previousSelectionRef.current, false)
+    updateLayer(selectedFeatureIndex, true)
+    previousSelectionRef.current = selectedFeatureIndex
+  }, [selectedFeatureIndex, featureLayerRef])
+
+  return null
 }
 
 const EXAMPLE = {
@@ -344,6 +414,10 @@ function GeoJSONViewer() {
   const [rightTab, setRightTab] = useState('json')
   const [mobilePane, setMobilePane] = useState('map')
   const [searchTerm, setSearchTerm] = useState('')
+  const [featureListScrollTop, setFeatureListScrollTop] = useState(0)
+  const [featureListHeight, setFeatureListHeight] = useState(640)
+  const [tableScrollTop, setTableScrollTop] = useState(0)
+  const [tableHeight, setTableHeight] = useState(480)
   const [selectedFeatureIndex, setSelectedFeatureIndex] = useState(null)
   const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [error, setError] = useState(null)
@@ -355,8 +429,39 @@ function GeoJSONViewer() {
   const dragCounterRef = useRef(0)
   const featureLayerRef = useRef(new Map())
   const drawApiRef = useRef(null)
+  const featureListRef = useRef(null)
+  const tableRef = useRef(null)
+  const deferredSearchTerm = useDeferredValue(searchTerm)
 
   const featureCollection = useMemo(() => geojson ?? { type: 'FeatureCollection', features: [] }, [geojson])
+  const featureCount = featureCollection.features.length
+
+  useEffect(() => {
+    setFeatureListScrollTop(0)
+    setTableScrollTop(0)
+    featureListRef.current?.scrollTo({ top: 0 })
+    tableRef.current?.scrollTo({ top: 0 })
+  }, [featureCollection])
+
+  useEffect(() => {
+    const container = featureListRef.current
+    if (!container) return undefined
+    const updateHeight = () => setFeatureListHeight(container.clientHeight)
+    updateHeight()
+    const observer = new ResizeObserver(updateHeight)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [featureCount])
+
+  useEffect(() => {
+    const container = tableRef.current
+    if (!container || rightTab !== 'table') return undefined
+    const updateHeight = () => setTableHeight(container.clientHeight)
+    updateHeight()
+    const observer = new ResizeObserver(updateHeight)
+    observer.observe(container)
+    return () => observer.disconnect()
+  }, [rightTab, featureCount])
 
   const renderCollection = useMemo(() => {
     return {
@@ -371,35 +476,27 @@ function GeoJSONViewer() {
     }
   }, [featureCollection])
 
-  useEffect(() => {
-    featureLayerRef.current.clear()
-  }, [renderCollection])
-
   const styleFeature = useCallback((feature) => {
-    const idx = feature?.properties?.__geoioIndex
-    const isSelected = idx === selectedFeatureIndex
-    const color = isSelected ? MAP_SELECTED_COLOR : featureStrokeColor(feature)
+    const color = featureStrokeColor(feature)
     return {
       color,
-      weight: isSelected ? 5 : 3,
+      weight: 3,
       opacity: 0.95,
       fillColor: color,
-      fillOpacity: isSelected ? 0.22 : 0.14,
+      fillOpacity: 0.14,
     }
-  }, [selectedFeatureIndex])
+  }, [])
 
   const pointToLayer = useCallback((feature, latlng) => {
-    const idx = feature?.properties?.__geoioIndex
-    const isSelected = idx === selectedFeatureIndex
-    const color = isSelected ? MAP_SELECTED_COLOR : featureStrokeColor(feature)
+    const color = featureStrokeColor(feature)
     return L.circleMarker(latlng, {
-      radius: isSelected ? 8 : 6,
+      radius: 6,
       color,
       weight: 2,
       fillColor: color,
       fillOpacity: 0.78,
     })
-  }, [selectedFeatureIndex])
+  }, [])
 
   const onEachFeature = useCallback((feature, layer) => {
     const idx = feature?.properties?.__geoioIndex
@@ -575,29 +672,9 @@ function GeoJSONViewer() {
     URL.revokeObjectURL(url)
   }
 
-  const featureCount = featureCollection.features.length
   const geometryTypes = [...new Set(featureCollection.features.map((f) => f?.geometry?.type).filter(Boolean))]
 
-  const tileUrl =
-    baseMap === 'satellite'
-      ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-      : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
-
-  const tileAttribution =
-    baseMap === 'satellite'
-      ? 'Tiles &copy; Esri'
-      : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-
-  const filteredFeatures = featureCollection.features.filter((feature, index) => {
-    if (!searchTerm.trim()) return true
-    const haystack = [
-      String(index + 1),
-      feature?.geometry?.type ?? '',
-      feature?.properties?.name ?? '',
-      JSON.stringify(feature?.properties ?? {}),
-    ].join(' ').toLowerCase()
-    return haystack.includes(searchTerm.toLowerCase())
-  })
+  const activeBaseMap = BASEMAPS[baseMap] ?? BASEMAPS.osm
 
   const tableColumns = useMemo(() => {
     const reserved = new Set(['sequence'])
@@ -611,15 +688,41 @@ function GeoJSONViewer() {
   }, [featureCollection.features])
 
   const filteredTableRows = useMemo(() => {
-    return filteredFeatures.map((feature) => {
-      const index = featureCollection.features.indexOf(feature)
-      return {
+    const query = deferredSearchTerm.trim().toLowerCase()
+    const rows = []
+
+    featureCollection.features.forEach((feature, index) => {
+      if (query) {
+        const haystack = [
+          String(index + 1),
+          feature?.geometry?.type ?? '',
+          feature?.properties?.name ?? '',
+          JSON.stringify(feature?.properties ?? {}),
+        ].join(' ').toLowerCase()
+        if (!haystack.includes(query)) return
+      }
+
+      rows.push({
         index,
         geometry: feature?.geometry?.type ?? 'Unknown',
         properties: feature?.properties ?? {},
-      }
+      })
     })
-  }, [filteredFeatures, featureCollection.features])
+
+    return rows
+  }, [deferredSearchTerm, featureCollection.features])
+
+  const featureWindowStart = Math.max(0, Math.floor(featureListScrollTop / FEATURE_ROW_HEIGHT) - VIRTUAL_LIST_OVERSCAN)
+  const featureWindowEnd = Math.min(
+    featureCount,
+    featureWindowStart + Math.ceil(featureListHeight / FEATURE_ROW_HEIGHT) + VIRTUAL_LIST_OVERSCAN * 2,
+  )
+  const tableWindowStart = Math.max(0, Math.floor(tableScrollTop / TABLE_ROW_HEIGHT) - VIRTUAL_LIST_OVERSCAN)
+  const tableWindowEnd = Math.min(
+    filteredTableRows.length,
+    tableWindowStart + Math.ceil(tableHeight / TABLE_ROW_HEIGHT) + VIRTUAL_LIST_OVERSCAN * 2,
+  )
+  const virtualTableRows = filteredTableRows.slice(tableWindowStart, tableWindowEnd)
 
   const activeFeature =
     selectedFeatureIndex === null
@@ -694,14 +797,21 @@ function GeoJSONViewer() {
             <p>Draw on the map, paste GeoJSON, or import a file.</p>
             <button onClick={triggerImport} className="btn-primary" disabled={loading}>Import GeoJSON</button>
           </div>
-          <div className="geoio-feature-list">
+          <div
+            ref={featureListRef}
+            className="geoio-feature-list"
+            onScroll={(event) => setFeatureListScrollTop(event.currentTarget.scrollTop)}
+          >
             {featureCollection.features.length === 0 && (
               <div className="geoio-empty">
                 <span className="geoio-empty-icon" aria-hidden="true">◈</span>
                 No layers yet—draw on the map or import a file to get started.
               </div>
             )}
-            {featureCollection.features.map((feature, index) => {
+            <div className="geoio-virtual-list" style={{ height: `${featureCount * FEATURE_ROW_HEIGHT}px` }}>
+            <div className="geoio-virtual-list-content" style={{ transform: `translateY(${featureWindowStart * FEATURE_ROW_HEIGHT}px)` }}>
+            {featureCollection.features.slice(featureWindowStart, featureWindowEnd).map((feature, offset) => {
+              const index = featureWindowStart + offset
               const geometryLabel = feature?.geometry?.type ?? 'Unknown'
               const label = feature?.properties?.name || feature?.properties?.label || geometryLabel
               return (
@@ -718,26 +828,28 @@ function GeoJSONViewer() {
                 </button>
               )
             })}
+            </div>
+            </div>
           </div>
         </aside>
 
         <section className={`geoio-center ${mobilePane === 'map' ? 'is-mobile-active' : ''}`}>
           <div className="geoio-map-toolbar">
             <div className="geoio-basemap-switch">
-              <button
-                onClick={() => setBaseMap('osm')}
-                className={baseMap === 'osm' ? 'btn-primary' : 'btn-secondary'}
-                disabled={loading}
-              >
-                Streets
-              </button>
-              <button
-                onClick={() => setBaseMap('satellite')}
-                className={baseMap === 'satellite' ? 'btn-primary' : 'btn-secondary'}
-                disabled={loading}
-              >
-                Satellite
-              </button>
+              <span className={`geoio-basemap-preview ${baseMap}`} aria-hidden="true" />
+              <label className="geoio-basemap-label" htmlFor="geoio-basemap">
+                <span>Base map</span>
+                <select
+                  id="geoio-basemap"
+                  value={baseMap}
+                  onChange={(event) => setBaseMap(event.target.value)}
+                  disabled={loading}
+                >
+                  {Object.entries(BASEMAPS).map(([id, map]) => (
+                    <option key={id} value={id}>{map.label}</option>
+                  ))}
+                </select>
+              </label>
             </div>
             <div className="geoio-map-meta">
               <span>{featureCount.toLocaleString()} features</span>
@@ -783,8 +895,8 @@ function GeoJSONViewer() {
           )}
 
           <div className="geoio-map-wrapper">
-            <MapContainer center={[0, 0]} zoom={2} style={{ height: '100%', width: '100%' }}>
-              <TileLayer attribution={tileAttribution} url={tileUrl} />
+            <MapContainer center={[0, 0]} zoom={2} preferCanvas style={{ height: '100%', width: '100%' }}>
+              <TileLayer attribution={activeBaseMap.attribution} url={activeBaseMap.url} />
               <FeatureGroup ref={featureGroupRef}>
                 <DrawEngine
                   featureGroupRef={featureGroupRef}
@@ -793,14 +905,16 @@ function GeoJSONViewer() {
                   registerApi={registerDrawApi}
                 />
                 <GeoJSON
-                  key={`${geojsonKeyRef.current}-${selectedFeatureIndex ?? 'none'}`}
+                  key={geojsonKeyRef.current}
                   data={renderCollection}
                   style={styleFeature}
+                  smoothFactor={2}
                   pointToLayer={pointToLayer}
                   onEachFeature={onEachFeature}
                 />
               </FeatureGroup>
               <MapFitter bounds={bounds} fitKey={fitKey} />
+              <MapFeatureSelection selectedFeatureIndex={selectedFeatureIndex} featureLayerRef={featureLayerRef} />
               <MapSelectionFocus selectedFeatureIndex={selectedFeatureIndex} featureLayerRef={featureLayerRef} />
               <MapInvalidator visible />
             </MapContainer>
@@ -832,7 +946,11 @@ function GeoJSONViewer() {
               <input
                 type="text"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {
+                  setSearchTerm(e.target.value)
+                  setTableScrollTop(0)
+                  tableRef.current?.scrollTo({ top: 0 })
+                }}
                 placeholder="Filter features"
               />
             )}
@@ -846,7 +964,7 @@ function GeoJSONViewer() {
               className="geoio-json-textarea"
             />
           ) : (
-            <div className="geoio-table-wrap">
+            <div ref={tableRef} className="geoio-table-wrap" onScroll={(event) => setTableScrollTop(event.currentTarget.scrollTop)}>
               <table className="geoio-table">
                 <thead>
                   <tr>
@@ -863,7 +981,12 @@ function GeoJSONViewer() {
                       <td colSpan={2 + tableColumns.length} className="geoio-table-empty">No matching features</td>
                     </tr>
                   )}
-                  {filteredTableRows.map((row) => {
+                  {tableWindowStart > 0 && (
+                    <tr className="geoio-table-spacer" aria-hidden="true">
+                      <td colSpan={2 + tableColumns.length} style={{ height: `${tableWindowStart * TABLE_ROW_HEIGHT}px` }} />
+                    </tr>
+                  )}
+                  {virtualTableRows.map((row) => {
                     return (
                       <tr
                         key={`row-${row.index}`}
@@ -888,6 +1011,11 @@ function GeoJSONViewer() {
                       </tr>
                     )
                   })}
+                  {tableWindowEnd < filteredTableRows.length && (
+                    <tr className="geoio-table-spacer" aria-hidden="true">
+                      <td colSpan={2 + tableColumns.length} style={{ height: `${(filteredTableRows.length - tableWindowEnd) * TABLE_ROW_HEIGHT}px` }} />
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </div>

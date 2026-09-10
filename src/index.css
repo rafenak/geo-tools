@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap');
 
 /* ================================================================
    GEO TOOLS — Design System
@@ -6,7 +6,7 @@
 ================================================================ */
 
 :root {
-  font-family: 'Space Grotesk', sans-serif;
+  font-family: 'Archivo', sans-serif;
   font-size: 16px;
   line-height: 1.5;
   font-weight: 400;
@@ -21,40 +21,40 @@
 ─────────────────────────────────────────────────────────────── */
 :root,
 :root[data-theme="dark"] {
-  /* Surface scale — cool slate, faint blue undertone */
-  --surface-0: #0b0d14;   /* page bg            */
-  --surface-1: #11141d;   /* sidebar / panels   */
-  --surface-2: #161a24;   /* cards              */
-  --surface-3: #1d222e;   /* inputs, code       */
-  --surface-4: #262c3a;   /* hover              */
+  /* Surface scale — deep evergreen and ink */
+  --surface-0: #111111;
+  --surface-1: #161616;
+  --surface-2: #1d1d1d;
+  --surface-3: #292929;
+  --surface-4: #343434;
 
-  /* Brand — indigo primary, teal secondary accent */
-  --accent:        #6d6af6;
-  --accent-hover:  #837fff;
-  --accent-pressed:#5754d6;
-  --accent-dim:    rgba(109, 106, 246, 0.14);
-  --accent-glow:   rgba(109, 106, 246, 0.35);
-  --accent-border: rgba(109, 106, 246, 0.42);
-  --accent-2:      #22d3c9;
-  --brand-gradient: linear-gradient(135deg, #6d6af6 0%, #22d3c9 130%);
+  /* Brand — signal coral with a fresh cartographic green */
+  --accent:        #ff3b21;
+  --accent-hover:  #ff5942;
+  --accent-pressed:#dc270f;
+  --accent-dim:    rgba(255, 59, 33, 0.15);
+  --accent-glow:   rgba(255, 59, 33, 0.22);
+  --accent-border: rgba(255, 59, 33, 0.56);
+  --accent-2:      #5c9dff;
+  --brand-gradient: #ff3b21;
 
   /* Text */
-  --text-primary:   #f4f5fa;
-  --text-secondary: #a2a7bd;
-  --text-tertiary:  #5f6579;
+  --text-primary:   #f6f6f2;
+  --text-secondary: #b9b9b2;
+  --text-tertiary:  #85857f;
   --text-on-accent: #ffffff;
 
   /* Borders — single token strategy */
-  --border:        rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.15);
-  --border-focus:  rgba(109, 106, 246, 0.6);
+  --border:        rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.28);
+  --border-focus:  rgba(255, 59, 33, 0.72);
 
   /* Semantic */
-  --color-success:     #35d68a;
-  --color-success-bg:  rgba(53, 214, 138, 0.12);
-  --color-warning:     #ffc857;
-  --color-error:       #ff6b6b;
-  --color-error-bg:    rgba(255, 107, 107, 0.12);
+  --color-success:     #75bd81;
+  --color-success-bg:  rgba(117, 189, 129, 0.12);
+  --color-warning:     #f2c86c;
+  --color-error:       #ff8d79;
+  --color-error-bg:    rgba(255, 141, 121, 0.12);
 
   /* Elevation (box-shadow) */
   --elevation-1: 0 1px 2px rgba(0,0,0,0.5);
@@ -94,33 +94,33 @@
    Same indigo/teal brand identity, warm-white ground.
 ─────────────────────────────────────────────────────────────── */
 :root[data-theme="light"] {
-  /* Surface scale */
-  --surface-0: #f4f5f9;   /* page bg  */
-  --surface-1: #ffffff;   /* sidebar  */
-  --surface-2: #ffffff;   /* cards    */
-  --surface-3: #eef0f6;   /* inputs   */
-  --surface-4: #e3e6ef;   /* hover    */
+  /* Surface scale — mineral paper and cool cloud */
+  --surface-0: #f1f0ea;
+  --surface-1: #fbfaf5;
+  --surface-2: #ffffff;
+  --surface-3: #e6e5de;
+  --surface-4: #dad9d1;
 
-  /* Brand — indigo primary, teal secondary accent */
-  --accent:        #5651e0;
-  --accent-hover:  #443fc9;
-  --accent-pressed:#3733a8;
-  --accent-dim:    rgba(86, 81, 224, 0.08);
-  --accent-glow:   rgba(86, 81, 224, 0.22);
-  --accent-border: rgba(86, 81, 224, 0.34);
-  --accent-2:      #0ea89d;
-  --brand-gradient: linear-gradient(135deg, #5651e0 0%, #0ea89d 130%);
+  /* Brand — signal coral with a fresh cartographic green */
+  --accent:        #e5361f;
+  --accent-hover:  #c92815;
+  --accent-pressed:#a92010;
+  --accent-dim:    rgba(229, 54, 31, 0.09);
+  --accent-glow:   rgba(229, 54, 31, 0.18);
+  --accent-border: rgba(229, 54, 31, 0.38);
+  --accent-2:      #1761d1;
+  --brand-gradient: #e5361f;
 
   /* Text */
-  --text-primary:   #181a2a;
-  --text-secondary: #5b5f75;
-  --text-tertiary:  #9a9db1;
+  --text-primary:   #171717;
+  --text-secondary: #555550;
+  --text-tertiary:  #85857d;
   --text-on-accent: #ffffff;
 
   /* Borders */
-  --border:        rgba(24, 26, 42, 0.08);
-  --border-strong: rgba(24, 26, 42, 0.16);
-  --border-focus:  rgba(86, 81, 224, 0.5);
+  --border:        rgba(23, 23, 23, 0.14);
+  --border-strong: rgba(23, 23, 23, 0.28);
+  --border-focus:  rgba(229, 54, 31, 0.62);
 
   /* Semantic */
   --color-success:     #1ba876;
@@ -140,7 +140,7 @@
   --bg-card:      var(--surface-2);
   --bg-input:     var(--surface-3);
   --bg-hover:     var(--surface-4);
-  --bg-active:    rgba(86, 81, 224, 0.09);
+  --bg-active:    rgba(229, 54, 31, 0.09);
   --bg-primary:   var(--surface-1);
   --bg-secondary: var(--surface-0);
   --bg-tertiary:  var(--surface-3);

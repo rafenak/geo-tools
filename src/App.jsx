@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense } from 'react'
 import './App.css'
 
 const BBoxToLatLong      = lazy(() => import('./components/BBoxToLatLong'))
@@ -30,6 +30,12 @@ function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'dark')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const hamburgerRef = useRef(null)
+
+  const closeDrawer = () => {
+    hamburgerRef.current?.focus()
+    setDrawerOpen(false)
+  }
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
@@ -43,7 +49,7 @@ function App() {
   // Close drawer on route change or Escape key
   useEffect(() => { setDrawerOpen(false) }, [activeTab])
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') setDrawerOpen(false) }
+    const onKey = (e) => { if (e.key === 'Escape') closeDrawer() }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
@@ -57,7 +63,7 @@ function App() {
   const activeTabObj = tabs.find(t => t.id === activeTab)
   const selectTab = (tabId) => {
     setActiveTab(tabId)
-    setDrawerOpen(false)
+    closeDrawer()
   }
 
   return (
@@ -67,7 +73,8 @@ function App() {
         {/* Hamburger — mobile only */}
         <button
           className="hamburger"
-          onClick={() => setDrawerOpen(o => !o)}
+          onClick={() => drawerOpen ? closeDrawer() : setDrawerOpen(true)}
+          ref={hamburgerRef}
           aria-label="Open navigation menu"
           aria-expanded={drawerOpen}
           aria-controls="mobile-drawer"
@@ -89,11 +96,13 @@ function App() {
           <span className="topbar-brand-icon" aria-hidden="true">
             <span className="brand-compass" />
           </span>
-          <span className="topbar-brand-name">Geo Tools</span>
-          <span className="topbar-brand-tag">workspace</span>
+          <span className="topbar-brand-wordmark">
+            <span className="topbar-brand-name">Geo Tools</span>
+            <span className="topbar-brand-kicker">Precise spatial utilities</span>
+          </span>
         </div>
         <div className="topbar-center">
-          <span className="topbar-subtitle">Coordinate &amp; geometry workspace</span>
+          <span className="topbar-subtitle">Coordinates <b /> Geometry <b /> Data</span>
         </div>
         <div className="topbar-right">
           <span className="theme-label">{theme === 'dark' ? 'Night mode' : 'Day mode'}</span>
@@ -112,7 +121,7 @@ function App() {
       {drawerOpen && (
         <div
           className="drawer-backdrop"
-          onClick={() => setDrawerOpen(false)}
+          onClick={closeDrawer}
           aria-hidden="true"
         />
       )}
@@ -127,7 +136,7 @@ function App() {
           <span className="drawer-title">Navigation</span>
           <button
             className="drawer-close"
-            onClick={() => setDrawerOpen(false)}
+            onClick={closeDrawer}
             aria-label="Close menu"
           >
             ✕
@@ -159,8 +168,9 @@ function App() {
         {/* ── Sidebar (desktop only) ── */}
         <nav className="sidebar" aria-label="Navigation">
           <div className="sidebar-brand-note">
-            <span className="sidebar-brand-kicker">Geospatial utilities</span>
-            <span className="sidebar-brand-title">Your field desk</span>
+            <span className="sidebar-brand-kicker">A browser-native toolkit</span>
+            <span className="sidebar-brand-title">Spatial work, made direct.</span>
+            <span className="sidebar-brand-meta">10 utilities / no account</span>
           </div>
           {tabs.map((tab, index) => (
             <div key={tab.id} className="sidebar-tab-wrap">
@@ -180,15 +190,19 @@ function App() {
 
         {/* ── Main content ── */}
         <main className={`app-content ${activeTab === 'geojson-viewer' ? 'geoio-page' : ''}`} id="main-content">
+          <h1 className="sr-only">Geo Tools: Free GIS and Coordinate Utilities</h1>
           <div className="workspace-context">
             <div>
-              <span className="workspace-eyebrow">Active utility</span>
+              <span className="workspace-eyebrow">Current instrument</span>
               <div className="workspace-title-row">
                 <span className="workspace-tool-icon" aria-hidden="true">{activeTabObj?.icon}</span>
-                <span className="workspace-tool-name">{activeTabObj?.label}</span>
+                <div>
+                  <span className="workspace-tool-name">{activeTabObj?.label}</span>
+                  <span className="workspace-tool-detail">Spatial calculation workspace</span>
+                </div>
               </div>
             </div>
-            <span className="workspace-status"><i /> Ready</span>
+            <span className="workspace-status"><i /> System ready</span>
           </div>
           <Suspense fallback={<div className="lazy-loading">Loading…</div>}>
             {activeTab === 'bbox-to-latlong'      && <BBoxToLatLong />}
@@ -212,7 +226,7 @@ function App() {
           <span className="footer-copy">© {new Date().getFullYear()}</span>
           <span className="footer-divider" aria-hidden="true">/</span>
           <span className="footer-credit">Built by <strong>Rafe Nakhuda</strong></span>
-          <span className="footer-note">Browser-first GIS workspace</span>
+          <span className="footer-note">A field suite for the open web</span>
           <span className="footer-status"><i aria-hidden="true" /> Ready</span>
           <span className="footer-version">v1.1</span>
         </div>

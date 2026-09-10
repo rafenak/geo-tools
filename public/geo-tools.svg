@@ -1,8 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
   <title id="title">Geo Tools</title>
   <desc id="desc">Compass icon for Geo Tools</desc>
-  <rect width="64" height="64" rx="14" fill="#102a43"/>
-  <circle cx="32" cy="32" r="20" fill="none" stroke="#d9f0ee" stroke-width="3"/>
-  <path d="m39 25-6 14-14 6 6-14 14-6Z" fill="#18a999" stroke="#d9f0ee" stroke-width="2" stroke-linejoin="round"/>
-  <circle cx="32" cy="32" r="3" fill="#f6c85f"/>
+  <rect width="64" height="64" fill="#ff3b21"/>
+  <circle cx="32" cy="32" r="20" fill="#f6f6f2"/>
+  <path d="m32 14 12 18-12 18L20 32l12-18Z" fill="#161616"/>
+  <path d="m32 14 12 18H20l12-18Z" fill="#f6f6f2"/>
+  <circle cx="32" cy="32" r="4" fill="#ff3b21"/>
 </svg>
