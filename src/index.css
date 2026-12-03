@@ -1,12 +1,16 @@
-@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&display=swap');
-
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 /* ================================================================
-   GEO TOOLS — Design System
-   Inspired by Apple HIG · Microsoft Fluent · Stripe · Linear
+   GEO TOOLS — Design tokens
+   Neutrals: warm gray · Ink: navy · Accent: violet · Status: green / amber / red
+   Light is the default; dark follows the same roles.
 ================================================================ */
-
 :root {
-  font-family: 'Archivo', sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  font-family: var(--font-sans);
   font-size: 16px;
   line-height: 1.5;
   font-weight: 400;
@@ -16,137 +20,123 @@
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* ── DARK  (default)  ──────────────────────────────────────────
-   Indigo/teal brand identity on a deep slate ground.
-─────────────────────────────────────────────────────────────── */
+/* ── LIGHT ─────────────────────────────────────────────────── */
 :root,
-:root[data-theme="dark"] {
-  /* Surface scale — deep evergreen and ink */
-  --surface-0: #111111;
-  --surface-1: #161616;
-  --surface-2: #1d1d1d;
-  --surface-3: #292929;
-  --surface-4: #343434;
+:root[data-theme="light"] {
+  --surface-0: #f4f4f1;   /* app background, warm gray   */
+  --surface-1: #ffffff;   /* header / sidebar             */
+  --surface-2: #ffffff;   /* cards                        */
+  --surface-3: #f6f6f3;   /* inputs, wells                */
+  --surface-4: #ebebe6;   /* hover                        */
 
-  /* Brand — signal coral with a fresh cartographic green */
-  --accent:        #ff3b21;
-  --accent-hover:  #ff5942;
-  --accent-pressed:#dc270f;
-  --accent-dim:    rgba(255, 59, 33, 0.15);
-  --accent-glow:   rgba(255, 59, 33, 0.22);
-  --accent-border: rgba(255, 59, 33, 0.56);
-  --accent-2:      #5c9dff;
-  --brand-gradient: #ff3b21;
+  --accent:         #7c3aed; /* violet-600 */
+  --accent-hover:   #6d28d9; /* violet-700 */
+  --accent-pressed: #5b21b6; /* violet-800 */
+  --accent-dim:     rgba(124, 58, 237, 0.08);
+  --accent-glow:    rgba(124, 58, 237, 0.2);
+  --accent-border:  rgba(124, 58, 237, 0.35);
+  --accent-2:       #0d9488; /* teal-600, secondary data color */
+  --brand-gradient: var(--accent);
 
-  /* Text */
-  --text-primary:   #f6f6f2;
-  --text-secondary: #b9b9b2;
-  --text-tertiary:  #85857f;
+  /* Solid "ink" for primary buttons and the logo (navy) */
+  --ink:         #1e1b4b; /* indigo-950 */
+  --ink-hover:   #312e81; /* indigo-900 */
+  --on-ink:      #ffffff;
+
+  --text-primary:   #1e1b4b;
+  --text-secondary: #4b4a63;
+  --text-tertiary:  #6b6a80;
   --text-on-accent: #ffffff;
 
-  /* Borders — single token strategy */
-  --border:        rgba(255, 255, 255, 0.12);
-  --border-strong: rgba(255, 255, 255, 0.28);
-  --border-focus:  rgba(255, 59, 33, 0.72);
+  --border:        #e4e4de;
+  --border-strong: #cfcfc7;
+  --border-focus:  #7c3aed;
 
-  /* Semantic */
-  --color-success:     #75bd81;
-  --color-success-bg:  rgba(117, 189, 129, 0.12);
-  --color-warning:     #f2c86c;
-  --color-error:       #ff8d79;
-  --color-error-bg:    rgba(255, 141, 121, 0.12);
+  --color-success:    #16a34a;
+  --color-success-bg: #f0fdf4;
+  --color-warning:    #b45309;
+  --color-warning-bg: #fffbeb;
+  --color-error:      #dc2626;
+  --color-error-bg:   #fef2f2;
 
-  /* Elevation (box-shadow) */
-  --elevation-1: 0 1px 2px rgba(0,0,0,0.5);
-  --elevation-2: 0 4px 14px rgba(0,0,0,0.45), 0 1px 2px rgba(0,0,0,0.4);
-  --elevation-3: 0 16px 40px rgba(0,0,0,0.55), 0 2px 8px rgba(0,0,0,0.4);
+  --elevation-1: 0 1px 2px rgba(30, 27, 75, 0.05);
+  --elevation-2: 0 6px 18px rgba(30, 27, 75, 0.08), 0 1px 3px rgba(30, 27, 75, 0.05);
+  --elevation-3: 0 14px 36px rgba(30, 27, 75, 0.12), 0 2px 6px rgba(30, 27, 75, 0.06);
 
-  /* Aliases for component compatibility */
-  --bg-app:       var(--surface-0);
-  --bg-sidebar:   var(--surface-1);
-  --bg-card:      var(--surface-2);
-  --bg-input:     var(--surface-3);
-  --bg-hover:     var(--surface-4);
-  --bg-active:    rgba(109, 106, 246, 0.14);
-  --bg-primary:   var(--surface-0);
-  --bg-secondary: var(--surface-1);
-  --bg-tertiary:  var(--surface-3);
-  --accent-primary:   var(--accent);
-  --accent-secondary: var(--accent-hover);
-  --border-color: var(--border);
-  --border-accent: var(--accent-border);
-  --shadow-sm: var(--elevation-1);
-  --shadow-md: var(--elevation-2);
-  --shadow-lg: var(--elevation-3);
-  --success:     var(--color-success);
-  --success-dim: var(--color-success-bg);
-  --error:       var(--color-error);
-  --error-dim:   var(--color-error-bg);
-  --button-gradient-start: var(--accent);
-  --button-gradient-end:   var(--accent-2);
+  /* JSON syntax colors (editor) */
+  --json-key:     #6d28d9;
+  --json-string:  #047857;
+  --json-number:  #1d4ed8;
+  --json-literal: #c2410c;
+  --json-punct:   #64748b;
 
-  color-scheme: dark;
-  color: var(--text-primary);
-  background: var(--surface-0);
+  color-scheme: light;
 }
 
-/* ── LIGHT  ────────────────────────────────────────────────────
-   Same indigo/teal brand identity, warm-white ground.
-─────────────────────────────────────────────────────────────── */
-:root[data-theme="light"] {
-  /* Surface scale — mineral paper and cool cloud */
-  --surface-0: #f1f0ea;
-  --surface-1: #fbfaf5;
-  --surface-2: #ffffff;
-  --surface-3: #e6e5de;
-  --surface-4: #dad9d1;
+/* ── DARK ──────────────────────────────────────────────────── */
+:root[data-theme="dark"] {
+  --surface-0: #0e0d1a;
+  --surface-1: #15142a;
+  --surface-2: #1a1932;
+  --surface-3: #22213d;
+  --surface-4: #2c2b4b;
 
-  /* Brand — signal coral with a fresh cartographic green */
-  --accent:        #e5361f;
-  --accent-hover:  #c92815;
-  --accent-pressed:#a92010;
-  --accent-dim:    rgba(229, 54, 31, 0.09);
-  --accent-glow:   rgba(229, 54, 31, 0.18);
-  --accent-border: rgba(229, 54, 31, 0.38);
-  --accent-2:      #1761d1;
-  --brand-gradient: #e5361f;
+  --accent:         #a78bfa; /* violet-400 */
+  --accent-hover:   #c4b5fd; /* violet-300 */
+  --accent-pressed: #8b5cf6;
+  --accent-dim:     rgba(167, 139, 250, 0.14);
+  --accent-glow:    rgba(167, 139, 250, 0.28);
+  --accent-border:  rgba(167, 139, 250, 0.45);
+  --accent-2:       #2dd4bf;
+  --brand-gradient: var(--accent);
 
-  /* Text */
-  --text-primary:   #171717;
-  --text-secondary: #555550;
-  --text-tertiary:  #85857d;
+  --ink:         #8b5cf6; /* violet-500 */
+  --ink-hover:   #7c3aed;
+  --on-ink:      #ffffff;
+
+  --text-primary:   #eeedf7;
+  --text-secondary: #c7c5dc;
+  --text-tertiary:  #9896b3;
   --text-on-accent: #ffffff;
 
-  /* Borders */
-  --border:        rgba(23, 23, 23, 0.14);
-  --border-strong: rgba(23, 23, 23, 0.28);
-  --border-focus:  rgba(229, 54, 31, 0.62);
+  --border:        #2a2946;
+  --border-strong: #3b3a5c;
+  --border-focus:  #a78bfa;
 
-  /* Semantic */
-  --color-success:     #1ba876;
-  --color-success-bg:  rgba(27, 168, 118, 0.09);
-  --color-warning:     #d9871a;
-  --color-error:       #e0393e;
-  --color-error-bg:    rgba(224, 57, 62, 0.08);
+  --color-success:    #4ade80;
+  --color-success-bg: rgba(74, 222, 128, 0.1);
+  --color-warning:    #fbbf24;
+  --color-warning-bg: rgba(251, 191, 36, 0.1);
+  --color-error:      #f87171;
+  --color-error-bg:   rgba(248, 113, 113, 0.1);
 
-  /* Elevation */
-  --elevation-1: 0 1px 3px rgba(24,26,42,0.08), 0 1px 2px rgba(24,26,42,0.05);
-  --elevation-2: 0 4px 14px rgba(24,26,42,0.1),  0 1px 3px rgba(24,26,42,0.06);
-  --elevation-3: 0 16px 36px rgba(24,26,42,0.14), 0 2px 6px rgba(24,26,42,0.07);
+  --elevation-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --elevation-2: 0 6px 18px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --elevation-3: 0 14px 36px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
 
-  /* Aliases */
+  --json-key:     #c4b5fd;
+  --json-string:  #6ee7b7;
+  --json-number:  #93c5fd;
+  --json-literal: #fdba74;
+  --json-punct:   #94a3b8;
+
+  color-scheme: dark;
+}
+
+/* ── Aliases used by component styles (shared by both themes) ── */
+:root {
   --bg-app:       var(--surface-0);
   --bg-sidebar:   var(--surface-1);
   --bg-card:      var(--surface-2);
   --bg-input:     var(--surface-3);
   --bg-hover:     var(--surface-4);
-  --bg-active:    rgba(229, 54, 31, 0.09);
+  --bg-active:    var(--accent-dim);
   --bg-primary:   var(--surface-1);
   --bg-secondary: var(--surface-0);
   --bg-tertiary:  var(--surface-3);
   --accent-primary:   var(--accent);
   --accent-secondary: var(--accent-hover);
-  --border-color: var(--border);
+  --border-color:  var(--border);
   --border-accent: var(--accent-border);
   --shadow-sm: var(--elevation-1);
   --shadow-md: var(--elevation-2);
@@ -156,9 +146,7 @@
   --error:       var(--color-error);
   --error-dim:   var(--color-error-bg);
   --button-gradient-start: var(--accent);
-  --button-gradient-end:   var(--accent-2);
-
-  color-scheme: light;
+  --button-gradient-end:   var(--accent);
   color: var(--text-primary);
   background: var(--surface-0);
 }
