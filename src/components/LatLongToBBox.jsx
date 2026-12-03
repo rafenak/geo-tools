@@ -1,34 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
-import { MapContainer, TileLayer, Rectangle, Marker, useMap } from 'react-leaflet'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-
-const pointIcon = L.divIcon({
-  className: 'coordinate-map-pin',
-  html: '<span></span>',
-  iconSize: [24, 24],
-  iconAnchor: [12, 12],
-})
-
-// Fits/pans the map whenever the center point or computed bbox changes, without remounting the map
-function MapSync({ bounds, center }) {
-  const map = useMap()
-  const lastKey = useRef(null)
-  useEffect(() => {
-    const key = JSON.stringify(bounds || center)
-    if (!key || key === lastKey.current) return
-    lastKey.current = key
-    map.invalidateSize()
-    try {
-      if (bounds) {
-        map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 })
-      } else if (center) {
-        map.setView(center, 12)
-      }
-    } catch (_) {}
-  }, [map, bounds, center])
-  return null
-}
+import { addShapeLayers, bboxFeature, collectionOf, EMPTY_COLLECTION, fitToBounds, setGeoJSON, useMapLibre, useMapPins } from '../lib/maplibre'
 
 function LatLongToBBox() {
   const [latitude, setLatitude] = useState('')
@@ -51,19 +22,44 @@ function LatLongToBBox() {
   }
 
   // Live preview — the marker tracks lat/lon as typed; the rectangle appears once a result exists
+  // The center is [lng, lat] and bounds are [[west, south], [east, north]], as MapLibre expects
   const centerPoint = useMemo(() => {
     const lat = parseFloat(latitude)
     const lon = parseFloat(longitude)
-    return isFinite(lat) && isFinite(lon) ? [lat, lon] : null
+    return isFinite(lat) && isFinite(lon) ? [lon, lat] : null
   }, [latitude, longitude])
 
   const rectBounds = useMemo(() => {
     if (!result) return null
     return [
-      [result.bbox.minLat, result.bbox.minLon],
-      [result.bbox.maxLat, result.bbox.maxLon],
+      [result.bbox.minLon, result.bbox.minLat],
+      [result.bbox.maxLon, result.bbox.maxLat],
     ]
   }, [result])
+
+  const mapRef = useRef(null)
+  const map = useMapLibre(mapRef)
+  useMapPins(map, centerPoint ? [centerPoint] : [])
+
+  useEffect(() => {
+    if (map) addShapeLayers(map, 'bbox', { color: '#6d6af6', fillOpacity: 0.12 })
+  }, [map])
+
+  // Redraw the bbox and move the view when the center or result changes, without recreating the map
+  const lastViewKey = useRef(null)
+  useEffect(() => {
+    if (!map) return
+    setGeoJSON(map, 'bbox', rectBounds ? collectionOf([bboxFeature(...rectBounds[0], ...rectBounds[1])]) : EMPTY_COLLECTION)
+    const key = JSON.stringify(rectBounds || centerPoint)
+    if (!key || key === 'null' || key === lastViewKey.current) return
+    lastViewKey.current = key
+    if (rectBounds) {
+      fitToBounds(map, rectBounds)
+    } else {
+      map.resize()
+      try { map.jumpTo({ center: centerPoint, zoom: 11 }) } catch (_) { /* out-of-range coordinates */ }
+    }
+  }, [map, rectBounds, centerPoint])
 
   const convertLatLongToBBox = () => {
     try {
@@ -172,17 +168,9 @@ function LatLongToBBox() {
         </button>
       </div>
 
-      {/* Always mounted — avoids Leaflet remount cost; toggled visible once lat/lon is valid */}
+      {/* Always mounted so the map isn't recreated; shown once lat/lon is valid */}
       <div className="map-container" style={{ display: centerPoint ? 'block' : 'none' }}>
-        <MapContainer center={[20, 0]} zoom={2} style={{ height: '420px', width: '100%' }}>
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          {rectBounds && <Rectangle bounds={rectBounds} pathOptions={{ color: '#6d6af6', weight: 2, fillOpacity: 0.12 }} />}
-          {centerPoint && <Marker position={centerPoint} icon={pointIcon} />}
-          <MapSync bounds={rectBounds} center={centerPoint} />
-        </MapContainer>
+        <div ref={mapRef} style={{ height: '420px', width: '100%' }} />
       </div>
 
       {result && (

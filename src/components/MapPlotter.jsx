@@ -1,14 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MapContainer, TileLayer, Rectangle, Marker, useMap, useMapEvents } from 'react-leaflet'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-
-const pointIcon = L.divIcon({
-  className: 'coordinate-map-pin',
-  html: '<span></span>',
-  iconSize: [24, 24],
-  iconAnchor: [12, 12],
-})
+import { addShapeLayers, bboxFeature, collectionOf, EMPTY_COLLECTION, fitToBounds, setGeoJSON, useMapEvent, useMapLibre, useMapPins } from '../lib/maplibre'
 
 function formatDms(value, positive, negative) {
   const absolute = Math.abs(value)
@@ -19,73 +10,8 @@ function formatDms(value, positive, negative) {
   return `${degrees}° ${minutes}' ${seconds}" ${value >= 0 ? positive : negative}`
 }
 
-function PointPicker({ onPick }) {
-  useMapEvents({
-    click: (event) => onPick(event.latlng.lat, event.latlng.lng),
-  })
-  return null
-}
-
-function MapSync({ bounds, center }) {
-  const map = useMap()
-  const lastKey = useRef(null)
-
-  useEffect(() => {
-    const key = JSON.stringify({ bounds, center })
-    if (key === lastKey.current || (!bounds && !center)) return
-    lastKey.current = key
-    map.invalidateSize()
-    try {
-      if (bounds) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 })
-      else map.setView(center, 12)
-    } catch (_) {}
-  }, [map, bounds, center])
-
-  return null
-}
-
-function BBoxPicker({ bounds, onPick }) {
-  const map = useMap()
-  const startRef = useRef(null)
-  const [draftBounds, setDraftBounds] = useState(null)
-
-  useMapEvents({
-    mousedown: (event) => {
-      startRef.current = event.latlng
-      setDraftBounds([[event.latlng.lat, event.latlng.lng], [event.latlng.lat, event.latlng.lng]])
-      map.dragging.disable()
-    },
-    mousemove: (event) => {
-      const start = startRef.current
-      if (!start) return
-      setDraftBounds([
-        [Math.min(start.lat, event.latlng.lat), Math.min(start.lng, event.latlng.lng)],
-        [Math.max(start.lat, event.latlng.lat), Math.max(start.lng, event.latlng.lng)],
-      ])
-    },
-    mouseup: (event) => {
-      const start = startRef.current
-      if (!start) return
-      const west = Math.min(start.lng, event.latlng.lng)
-      const east = Math.max(start.lng, event.latlng.lng)
-      const south = Math.min(start.lat, event.latlng.lat)
-      const north = Math.max(start.lat, event.latlng.lat)
-      startRef.current = null
-      map.dragging.enable()
-      if (west !== east && south !== north) onPick(west, south, east, north)
-    },
-  })
-
-  useEffect(() => () => {
-    startRef.current = null
-    map.dragging.enable()
-  }, [map])
-
-  const visibleBounds = draftBounds || bounds
-  return visibleBounds
-    ? <Rectangle bounds={visibleBounds} pathOptions={{ color: '#22a6d6', weight: 2, fillOpacity: 0.14 }} />
-    : null
-}
+// Bounds in this component are [[south, west], [north, east]]; MapLibre wants [[west, south], [east, north]]
+const toLngLatBounds = (bounds) => [[bounds[0][1], bounds[0][0]], [bounds[1][1], bounds[1][0]]]
 
 function MapPlotter() {
   const [mode, setMode] = useState('point')
@@ -176,7 +102,80 @@ function MapPlotter() {
     setError('')
   }
 
-  const hasMapShape = mode === 'point' ? point : bbox
+  const mapRef = useRef(null)
+  const map = useMapLibre(mapRef)
+  const dragStartRef = useRef(null)
+  const [draftBounds, setDraftBounds] = useState(null)
+
+  useMapPins(map, mode === 'point' && point ? [[point[1], point[0]]] : [])
+
+  useEffect(() => {
+    if (map) addShapeLayers(map, 'plot-bbox', { color: '#22a6d6', fillOpacity: 0.14 })
+  }, [map])
+
+  // In BBox mode a drag draws the box, so panning by drag is turned off
+  useEffect(() => {
+    if (!map) return undefined
+    if (mode === 'bbox') map.dragPan.disable()
+    else map.dragPan.enable()
+    return () => {
+      dragStartRef.current = null
+      setDraftBounds(null)
+      map.dragPan.enable()
+    }
+  }, [map, mode])
+
+  useMapEvent(map, 'click', (event) => {
+    if (mode === 'point') pickPoint(event.lngLat.lat, event.lngLat.lng)
+  })
+  useMapEvent(map, 'mousedown', (event) => {
+    if (mode !== 'bbox') return
+    dragStartRef.current = event.lngLat
+    setDraftBounds([[event.lngLat.lat, event.lngLat.lng], [event.lngLat.lat, event.lngLat.lng]])
+  })
+  useMapEvent(map, 'mousemove', (event) => {
+    const start = dragStartRef.current
+    if (!start) return
+    setDraftBounds([
+      [Math.min(start.lat, event.lngLat.lat), Math.min(start.lng, event.lngLat.lng)],
+      [Math.max(start.lat, event.lngLat.lat), Math.max(start.lng, event.lngLat.lng)],
+    ])
+  })
+  useMapEvent(map, 'mouseup', (event) => {
+    const start = dragStartRef.current
+    if (!start) return
+    dragStartRef.current = null
+    setDraftBounds(null)
+    const west = Math.min(start.lng, event.lngLat.lng)
+    const east = Math.max(start.lng, event.lngLat.lng)
+    const south = Math.min(start.lat, event.lngLat.lat)
+    const north = Math.max(start.lat, event.lngLat.lat)
+    if (west !== east && south !== north) pickBbox(west, south, east, north)
+  })
+
+  const visibleBounds = mode === 'bbox' ? draftBounds || bbox : null
+  useEffect(() => {
+    if (!map) return
+    const box = visibleBounds && toLngLatBounds(visibleBounds)
+    setGeoJSON(map, 'plot-bbox', box ? collectionOf([bboxFeature(...box[0], ...box[1])]) : EMPTY_COLLECTION)
+  }, [map, visibleBounds])
+
+  // Move the view to the plotted point or bbox when it changes (not while a box is being dragged)
+  const lastViewKey = useRef(null)
+  const viewBounds = mode === 'bbox' ? bbox : null
+  const viewCenter = mode === 'point' ? point : null
+  useEffect(() => {
+    if (!map || draftBounds) return
+    const key = JSON.stringify({ viewBounds, viewCenter })
+    if (key === lastViewKey.current || (!viewBounds && !viewCenter)) return
+    lastViewKey.current = key
+    if (viewBounds) {
+      fitToBounds(map, toLngLatBounds(viewBounds))
+    } else {
+      map.resize()
+      map.jumpTo({ center: [viewCenter[1], viewCenter[0]], zoom: Math.max(map.getZoom(), 11) })
+    }
+  }, [map, viewBounds, viewCenter, draftBounds])
 
   return (
     <div className="tool-container map-plotter">
@@ -227,13 +226,7 @@ function MapPlotter() {
       {error && <div className="error-box">{error}</div>}
 
       <div className="map-container map-plotter-map">
-        <MapContainer center={[20, 0]} zoom={2} style={{ height: '460px', width: '100%' }}>
-          <TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-          {mode === 'point' && <PointPicker onPick={pickPoint} />}
-          {hasMapShape && mode === 'point' && <Marker position={point} icon={pointIcon} />}
-          {mode === 'bbox' && <BBoxPicker bounds={bbox} onPick={pickBbox} />}
-          <MapSync bounds={mode === 'bbox' ? bbox : null} center={mode === 'point' ? point : null} />
-        </MapContainer>
+        <div ref={mapRef} style={{ height: '460px', width: '100%' }} />
       </div>
 
       <p className="map-plotter-hint">{mode === 'point' ? 'Click anywhere on the map to read its latitude and longitude.' : 'Drag on the map to draw a BBox, or enter west, south, east, and north values.'}</p>

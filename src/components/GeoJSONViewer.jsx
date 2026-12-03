@@ -1,272 +1,27 @@
 import { memo, useMemo, useRef, useState, useEffect, useCallback, useDeferredValue } from 'react'
-import { MapContainer, TileLayer, GeoJSON, FeatureGroup, useMap } from 'react-leaflet'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import 'leaflet-draw/dist/leaflet.draw.css'
+import {
+  TerraDraw,
+  TerraDrawCircleMode,
+  TerraDrawLineStringMode,
+  TerraDrawModeUndoRedo,
+  TerraDrawPointMode,
+  TerraDrawPolygonMode,
+  TerraDrawRectangleMode,
+  TerraDrawSelectMode,
+} from 'terra-draw'
+import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
 import JsonEditor from './JsonEditor'
-import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
-import markerIcon from 'leaflet/dist/images/marker-icon.png'
-import markerShadow from 'leaflet/dist/images/marker-shadow.png'
-
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIcon2x,
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow,
-})
-
-if (typeof window !== 'undefined' && !window.L) {
-  window.L = L
-}
-
-// Compute bounds by walking coordinates — avoids L.geoJSON() overhead and spread stack-overflow
-function computeBounds(geojson) {
-  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity
-  const visit = (coord) => {
-    const lng = coord[0], lat = coord[1]
-    if (!isFinite(lat) || !isFinite(lng)) return
-    if (lat < minLat) minLat = lat
-    if (lat > maxLat) maxLat = lat
-    if (lng < minLng) minLng = lng
-    if (lng > maxLng) maxLng = lng
-  }
-  const walkGeom = (g) => {
-    if (!g || !g.type) return
-    switch (g.type) {
-      case 'Point': visit(g.coordinates); break
-      case 'LineString': case 'MultiPoint': g.coordinates.forEach(visit); break
-      case 'Polygon': case 'MultiLineString': g.coordinates.forEach(r => r.forEach(visit)); break
-      case 'MultiPolygon': g.coordinates.forEach(p => p.forEach(r => r.forEach(visit))); break
-      case 'GeometryCollection': g.geometries?.forEach(walkGeom); break
-      default: break
-    }
-  }
-  if (geojson.type === 'FeatureCollection') geojson.features?.forEach(f => walkGeom(f.geometry))
-  else if (geojson.type === 'Feature') walkGeom(geojson.geometry)
-  else walkGeom(geojson)
-  return isFinite(minLat) ? [[minLat, minLng], [maxLat, maxLng]] : null
-}
-
-function MapFitter({ bounds, fitKey }) {
-  const map = useMap()
-  const lastKey = useRef(null)
-  useEffect(() => {
-    if (bounds && fitKey !== lastKey.current) {
-      lastKey.current = fitKey
-      // invalidateSize first so fitBounds uses correct dimensions
-      map.invalidateSize()
-      try { map.fitBounds(bounds, { padding: [20, 20], maxZoom: 16 }) } catch (_) {}
-    }
-  }, [map, bounds, fitKey])
-  return null
-}
-
-function MapInvalidator({ visible }) {
-  const map = useMap()
-  useEffect(() => {
-    if (visible) {
-      const id = setTimeout(() => map.invalidateSize(), 10)
-      return () => clearTimeout(id)
-    }
-  }, [map, visible])
-  return null
-}
-
-// Brings a feature selected from the list/table into view. It leaves the map alone when the
-// feature is already visible, and keeps it clear of the docked feature panel at the bottom.
-function MapSelectionFocus({ focusRequest, featureLayerRef }) {
-  const map = useMap()
-
-  useEffect(() => {
-    if (!focusRequest) return
-
-    const layer = featureLayerRef.current.get(focusRequest.index)
-    if (!layer) return
-    layer.bringToFront?.()
-
-    const size = map.getSize()
-    const panel = map.getContainer().parentElement?.querySelector('.geoio-feature-panel')
-    const panelHeight = panel ? panel.offsetHeight + 12 : Math.min(size.y * 0.5, 340)
-    const visibleArea = L.bounds(
-      [24, 24],
-      [size.x - 24, size.y - panelHeight - 24],
-    )
-    const padding = { paddingTopLeft: [48, 48], paddingBottomRight: [48, panelHeight + 48] }
-
-    const bounds = layer.getBounds?.() ?? (layer.getLatLng ? L.latLngBounds([layer.getLatLng(), layer.getLatLng()]) : null)
-    if (!bounds?.isValid?.()) return
-
-    const topLeft = map.latLngToContainerPoint(bounds.getNorthWest())
-    const bottomRight = map.latLngToContainerPoint(bounds.getSouthEast())
-    // A feature only a few pixels across can't be seen even when it's "in view", so zoom to it
-    const tooSmall = topLeft.distanceTo(bottomRight) < 24 && map.getZoom() < 15
-    const inView = visibleArea.contains(topLeft) && visibleArea.contains(bottomRight)
-    if (!focusRequest.force && !tooSmall && inView) return
-
-    const maxZoom = focusRequest.force || tooSmall ? 17 : Math.max(map.getZoom(), 15)
-    map.fitBounds(bounds, { ...padding, maxZoom, animate: true })
-  }, [map, focusRequest, featureLayerRef])
-
-  return null
-}
-
-// Clicking empty map space clears the selection (but not while drawing or editing)
-function MapClickDeselect({ enabled, onDeselect }) {
-  const map = useMap()
-  useEffect(() => {
-    if (!enabled) return undefined
-    map.on('click', onDeselect)
-    return () => map.off('click', onDeselect)
-  }, [map, enabled, onDeselect])
-  return null
-}
-
-// Custom pin so drawn markers render reliably (leaflet's default raster icon path breaks under Vite)
-const drawMarkerIcon = L.divIcon({
-  className: 'geoio-marker-pin',
-  html: '<span></span>',
-  iconSize: [22, 22],
-  iconAnchor: [11, 20],
-})
-
-// Runs the draw/edit engine without Leaflet's built-in on-map toolbar — buttons live outside the map instead
-function DrawEngine({ featureGroupRef, onChange, onDrawFinished, registerApi }) {
-  const map = useMap()
-  const activeHandlerRef = useRef(null)
-  const editHandlerRef = useRef(null)
-  const deleteHandlerRef = useRef(null)
-
-  useEffect(() => {
-    const featureGroup = featureGroupRef.current
-    if (!featureGroup) return undefined
-
-    let isCancelled = false
-    let onCreated = null
-
-    const stopActive = () => {
-      if (activeHandlerRef.current) {
-        try { activeHandlerRef.current.disable() } catch (_) {}
-        activeHandlerRef.current = null
-      }
-      if (map.dragging) map.dragging.enable()
-    }
-
-    const stopEdit = () => {
-      if (editHandlerRef.current) {
-        try { editHandlerRef.current.disable() } catch (_) {}
-        editHandlerRef.current = null
-      }
-    }
-
-    const stopDelete = () => {
-      if (deleteHandlerRef.current) {
-        try { deleteHandlerRef.current.disable() } catch (_) {}
-        deleteHandlerRef.current = null
-      }
-    }
-
-    const setup = async () => {
-      if (typeof window !== 'undefined' && !window.L) {
-        window.L = L
-      }
-
-      await import('leaflet-draw')
-      if (isCancelled) return
-
-      if (!L?.Draw?.Event) {
-        console.error('leaflet-draw plugin did not initialize correctly')
-        return
-      }
-
-      onCreated = (event) => {
-        featureGroup.addLayer(event.layer)
-        activeHandlerRef.current = null
-        onChange()
-        onDrawFinished()
-      }
-
-      map.on(L.Draw.Event.CREATED, onCreated)
-      map.on(L.Draw.Event.EDITED, onChange)
-      map.on(L.Draw.Event.DELETED, onChange)
-
-      const shapeHandlers = {
-        marker: () => new L.Draw.Marker(map, { icon: drawMarkerIcon }),
-        circlemarker: () => new L.Draw.CircleMarker(map, {}),
-        polyline: () => new L.Draw.Polyline(map, {}),
-        polygon: () => new L.Draw.Polygon(map, {}),
-        rectangle: () => new L.Draw.Rectangle(map, {}),
-        circle: () => new L.Draw.Circle(map, {}),
-      }
-
-      registerApi({
-        startDraw: (type) => {
-          stopActive()
-          stopEdit()
-          stopDelete()
-          const factory = shapeHandlers[type]
-          if (!factory) return
-          if (map.dragging) map.dragging.disable()
-          const handler = factory()
-          handler.enable()
-          activeHandlerRef.current = handler
-        },
-        stopActive,
-        // Multi-click shapes (line/polygon) need an explicit finish — mirrors leaflet-draw's own "Finish" action
-        finishShape: () => activeHandlerRef.current?.completeShape?.(),
-        undoVertex: () => activeHandlerRef.current?.deleteLastVertex?.(),
-        toggleEdit: (enable) => {
-          stopActive()
-          stopDelete()
-          if (enable) {
-            editHandlerRef.current = new L.EditToolbar.Edit(map, { featureGroup })
-            editHandlerRef.current.enable()
-          } else {
-            stopEdit()
-          }
-        },
-        saveEdit: () => {
-          if (editHandlerRef.current) {
-            editHandlerRef.current.save()
-            stopEdit()
-            onChange()
-          }
-        },
-        toggleDelete: (enable) => {
-          stopActive()
-          stopEdit()
-          if (enable) {
-            deleteHandlerRef.current = new L.EditToolbar.Delete(map, { featureGroup })
-            deleteHandlerRef.current.enable()
-          } else {
-            stopDelete()
-          }
-        },
-        saveDelete: () => {
-          if (deleteHandlerRef.current) {
-            deleteHandlerRef.current.save()
-            stopDelete()
-            onChange()
-          }
-        },
-      })
-    }
-
-    setup()
-
-    return () => {
-      isCancelled = true
-      stopActive()
-      stopEdit()
-      stopDelete()
-      if (L?.Draw?.Event) {
-        if (onCreated) map.off(L.Draw.Event.CREATED, onCreated)
-        map.off(L.Draw.Event.EDITED, onChange)
-        map.off(L.Draw.Event.DELETED, onChange)
-      }
-    }
-  }, [map, featureGroupRef, onChange, onDrawFinished, registerApi])
-
-  return null
-}
+import {
+  collectionOf,
+  EMPTY_COLLECTION,
+  fitToBounds,
+  geojsonBounds,
+  maplibregl,
+  setBasemap,
+  setGeoJSON,
+  useMapEvent,
+  useMapLibre,
+} from '../lib/maplibre'
 
 // Consistent color per geometry type — used by the feature list, table, and map styling
 const GEOMETRY_COLORS = {
@@ -290,41 +45,37 @@ const VIRTUAL_LIST_OVERSCAN = 8
 const BASEMAPS = {
   osm: {
     label: 'Streets',
-    url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    tiles: [
-      'https://a.tile.openstreetmap.org/{z}/{x}/{y}.png',
-      'https://b.tile.openstreetmap.org/{z}/{x}/{y}.png',
-      'https://c.tile.openstreetmap.org/{z}/{x}/{y}.png',
-    ],
+    tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    maxzoom: 19,
   },
   satellite: {
     label: 'Satellite',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
     tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
     attribution: 'Tiles &copy; Esri',
+    maxzoom: 19,
   },
   terrain: {
     label: 'Terrain',
-    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
     tiles: [
       'https://a.tile.opentopomap.org/{z}/{x}/{y}.png',
       'https://b.tile.opentopomap.org/{z}/{x}/{y}.png',
       'https://c.tile.opentopomap.org/{z}/{x}/{y}.png',
     ],
     attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+    maxzoom: 17,
   },
   light: {
     label: 'Light',
-    url: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
     tiles: ['https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'],
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    maxzoom: 20,
   },
   dark: {
     label: 'Dark',
-    url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
     tiles: ['https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'],
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    maxzoom: 20,
   },
 }
 
@@ -344,7 +95,7 @@ function geometryColor(type) {
 
 // ── Labels ─────────────────────────────────────────────────────
 // Where to place a feature's label: the point itself, the middle vertex of a line,
-// or the bounding-box center of a polygon. Returns [lat, lng] or null.
+// or the bounding-box center of a polygon. Returns [lng, lat] or null.
 function labelAnchor(geometry) {
   if (!geometry?.coordinates && geometry?.type !== 'GeometryCollection') return null
   const c = geometry.coordinates
@@ -376,7 +127,7 @@ function labelAnchor(geometry) {
     default: return null
   }
   if (!Array.isArray(point) || !isFinite(point[0]) || !isFinite(point[1])) return null
-  return [point[1], point[0]]
+  return [point[0], point[1]]
 }
 
 function formatPropertyValue(value) {
@@ -387,33 +138,39 @@ function formatPropertyValue(value) {
 
 // Renders text labels for features inside the current view. Labels are re-built on
 // every pan/zoom and capped so very large files stay responsive.
-function MapLabels({ labels }) {
-  const map = useMap()
-
+function useMapLabels(map, labels) {
   useEffect(() => {
-    if (!labels.length) return undefined
-    const group = L.layerGroup().addTo(map)
+    if (!map || !labels.length) return undefined
+    let markers = []
+    const clear = () => {
+      markers.forEach((marker) => marker.remove())
+      markers = []
+    }
 
     const render = () => {
-      group.clearLayers()
-      const view = map.getBounds().pad(0.1)
+      clear()
+      const view = map.getBounds()
+      const padLng = (view.getEast() - view.getWest()) * 0.1
+      const padLat = (view.getNorth() - view.getSouth()) * 0.1
+      const west = view.getWest() - padLng, east = view.getEast() + padLng
+      const south = view.getSouth() - padLat, north = view.getNorth() + padLat
       const placed = []
       for (const label of labels) {
-        if (!view.contains(label.latlng)) continue
+        const [lng, lat] = label.lngLat
+        if (lng < west || lng > east || lat < south || lat > north) continue
         if (placed.length >= MAX_MAP_LABELS) break
         // Skip labels that would overlap one already drawn; zooming in reveals them
-        const p = map.latLngToContainerPoint(label.latlng)
+        const p = map.project(label.lngLat)
         const halfW = label.text.length * 3.4 + 8
         const box = { x1: p.x - halfW, x2: p.x + halfW, y1: p.y - 10, y2: p.y + 10 }
         if (placed.some((b) => box.x1 < b.x2 && box.x2 > b.x1 && box.y1 < b.y2 && box.y2 > b.y1)) continue
         placed.push(box)
+        const element = document.createElement('div')
+        element.className = 'geoio-map-label'
         const text = document.createElement('span')
         text.textContent = label.text
-        L.marker(label.latlng, {
-          icon: L.divIcon({ className: 'geoio-map-label', html: text, iconSize: null }),
-          interactive: false,
-          keyboard: false,
-        }).addTo(group)
+        element.appendChild(text)
+        markers.push(new maplibregl.Marker({ element, anchor: 'top-left' }).setLngLat(label.lngLat).addTo(map))
       }
     }
 
@@ -421,11 +178,9 @@ function MapLabels({ labels }) {
     map.on('moveend', render)
     return () => {
       map.off('moveend', render)
-      group.remove()
+      clear()
     }
   }, [map, labels])
-
-  return null
 }
 
 // ── Feature popup ──────────────────────────────────────────────
@@ -756,32 +511,6 @@ const DRAW_TOOLS = [
   { id: 'circle', label: 'Draw a circle' },
 ]
 
-function MapFeatureSelection({ selectedFeatureIndex, featureLayerRef }) {
-  const previousSelectionRef = useRef(null)
-
-  useEffect(() => {
-    const updateLayer = (index, isSelected) => {
-      if (index === null) return
-      const layer = featureLayerRef.current.get(index)
-      if (!layer?.setStyle) return
-
-      const color = isSelected ? MAP_SELECTED_COLOR : featureStrokeColor(layer.feature)
-      layer.setStyle({
-        color,
-        weight: isSelected ? 5 : 3,
-        fillColor: color,
-        fillOpacity: isSelected ? 0.22 : 0.14,
-      })
-    }
-
-    updateLayer(previousSelectionRef.current, false)
-    updateLayer(selectedFeatureIndex, true)
-    previousSelectionRef.current = selectedFeatureIndex
-  }, [selectedFeatureIndex, featureLayerRef])
-
-  return null
-}
-
 const EXAMPLE = {
   type: 'FeatureCollection',
   features: [
@@ -827,28 +556,296 @@ function asFeatureCollection(parsed) {
   throw new Error('JSON must be GeoJSON FeatureCollection, Feature, or Geometry')
 }
 
-function featureCollectionFromGroup(group) {
-  const features = []
+// ── Map ────────────────────────────────────────────────────────
+const FEATURE_SOURCE = 'geoio-features'
+const FEATURE_LAYERS = [`${FEATURE_SOURCE}-fill`, `${FEATURE_SOURCE}-line`, `${FEATURE_SOURCE}-point`]
+const COLOR_KEY_INTERNAL = '__geoioColor'
+const GEOMETRY_FILTERS = {
+  fill: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false],
+  line: ['match', ['geometry-type'], ['LineString', 'MultiLineString', 'Polygon', 'MultiPolygon'], true, false],
+  point: ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false],
+}
+const IS_SELECTED = ['boolean', ['feature-state', 'selected'], false]
+const FEATURE_COLOR = ['case', IS_SELECTED, MAP_SELECTED_COLOR, ['get', COLOR_KEY_INTERNAL]]
 
-  group.eachLayer((layer) => {
-    if (typeof layer.toGeoJSON !== 'function') return
+// Toolbar tool id → Terra Draw mode. Marker and point both create a Point feature.
+const DRAW_MODES = {
+  marker: 'point',
+  circlemarker: 'point',
+  polyline: 'linestring',
+  polygon: 'polygon',
+  rectangle: 'rectangle',
+  circle: 'circle',
+}
+const DRAW_MODE_NAMES = new Set(Object.values(DRAW_MODES))
+const EDITABLE_MODES = { Point: 'point', LineString: 'linestring', Polygon: 'polygon' }
+const EDIT_COORDINATES = { draggable: true, midpoints: true, deletable: true }
+// Terra Draw rejects coordinates with more than 9 decimals (about 0.1 mm), so round before loading
+const roundCoordinates = (value) =>
+  typeof value === 'number' ? Math.round(value * 1e9) / 1e9 : value.map(roundCoordinates)
 
-    const output = layer.toGeoJSON()
-    if (output?.type === 'FeatureCollection' && Array.isArray(output.features)) {
-      output.features.forEach((f) => features.push(f))
-      return
+function createDraw(map) {
+  const shape = { fillColor: MAP_FEATURE_COLOR, fillOpacity: 0.14, outlineColor: MAP_FEATURE_COLOR, outlineWidth: 3 }
+  return new TerraDraw({
+    adapter: new TerraDrawMapLibreGLAdapter({ map }),
+    undoRedo: { modeLevel: new TerraDrawModeUndoRedo() },
+    modes: [
+      new TerraDrawPointMode({ styles: { pointColor: MAP_FEATURE_COLOR, pointWidth: 6, pointOutlineColor: '#ffffff', pointOutlineWidth: 2 } }),
+      new TerraDrawLineStringMode({ styles: { lineStringColor: MAP_FEATURE_COLOR, lineStringWidth: 3 } }),
+      new TerraDrawPolygonMode({ styles: shape }),
+      new TerraDrawRectangleMode({ drawInteraction: 'click-move-or-drag', styles: shape }),
+      new TerraDrawCircleMode({ drawInteraction: 'click-move-or-drag', styles: shape }),
+      new TerraDrawSelectMode({
+        flags: {
+          point: { feature: { draggable: true } },
+          linestring: { feature: { draggable: true, coordinates: EDIT_COORDINATES } },
+          polygon: { feature: { draggable: true, coordinates: EDIT_COORDINATES } },
+        },
+        // Deleting has its own mode; keep keyboard shortcuts from removing or rotating features here
+        keyEvents: { deselect: 'Escape', delete: null, rotate: null, scale: null },
+        styles: {
+          selectedPolygonColor: MAP_SELECTED_COLOR,
+          selectedPolygonOutlineColor: MAP_SELECTED_COLOR,
+          selectedPolygonFillOpacity: 0.22,
+          selectedLineStringColor: MAP_SELECTED_COLOR,
+          selectedPointColor: MAP_SELECTED_COLOR,
+          selectionPointColor: '#ffffff',
+          selectionPointOutlineColor: MAP_SELECTED_COLOR,
+          midPointColor: MAP_SELECTED_COLOR,
+        },
+      }),
+    ],
+  })
+}
+
+// Renders the loaded features with MapLibre and runs Terra Draw for drawing and editing.
+// Feature indices are the link between the map and the collection held by the viewer.
+const GeoMap = memo(function GeoMap({
+  collection,
+  baseMap,
+  bounds,
+  fitKey,
+  selectedIndex,
+  hiddenIndices,
+  labels,
+  focusRequest,
+  interactionMode,
+  onFeatureClick,
+  onEmptyClick,
+  onDrawCreated,
+  onEditSaved,
+  registerDrawApi,
+}) {
+  const containerRef = useRef(null)
+  const map = useMapLibre(containerRef, { basemap: BASEMAPS[baseMap] ?? BASEMAPS.osm })
+  const drawRef = useRef(null)
+  const collectionRef = useRef(collection)
+  collectionRef.current = collection
+  const interactionRef = useRef(interactionMode)
+  interactionRef.current = interactionMode
+  const callbacksRef = useRef({ onDrawCreated, onEditSaved })
+  callbacksRef.current = { onDrawCreated, onEditSaved }
+  // Features loaded into Terra Draw for editing are hidden from the normal layers meanwhile
+  const [editHidden, setEditHidden] = useState([])
+
+  // Only the index and color are needed to draw a feature; the panel reads properties from the collection
+  const renderData = useMemo(() => collectionOf(
+    collection.features.flatMap((feature, index) => (feature?.geometry
+      ? [{ type: 'Feature', geometry: feature.geometry, properties: { [INTERNAL_INDEX_KEY]: index, [COLOR_KEY_INTERNAL]: featureStrokeColor(feature) } }]
+      : [])),
+  ), [collection])
+
+  // Layers and the draw engine are created once the map has loaded
+  useEffect(() => {
+    if (!map) return undefined
+    map.addSource(FEATURE_SOURCE, { type: 'geojson', data: EMPTY_COLLECTION, promoteId: INTERNAL_INDEX_KEY })
+    map.addLayer({
+      id: FEATURE_LAYERS[0], type: 'fill', source: FEATURE_SOURCE, filter: GEOMETRY_FILTERS.fill,
+      paint: { 'fill-color': FEATURE_COLOR, 'fill-opacity': ['case', IS_SELECTED, 0.22, 0.14] },
+    })
+    map.addLayer({
+      id: FEATURE_LAYERS[1], type: 'line', source: FEATURE_SOURCE, filter: GEOMETRY_FILTERS.line,
+      layout: { 'line-join': 'round', 'line-cap': 'round' },
+      paint: { 'line-color': FEATURE_COLOR, 'line-width': ['case', IS_SELECTED, 5, 3], 'line-opacity': 0.95 },
+    })
+    map.addLayer({
+      id: FEATURE_LAYERS[2], type: 'circle', source: FEATURE_SOURCE, filter: GEOMETRY_FILTERS.point,
+      paint: {
+        'circle-radius': ['case', IS_SELECTED, 8, 6],
+        'circle-color': FEATURE_COLOR,
+        'circle-opacity': 0.78,
+        'circle-stroke-color': FEATURE_COLOR,
+        'circle-stroke-width': 2,
+      },
+    })
+
+    const draw = createDraw(map)
+    drawRef.current = draw
+    draw.start()
+    draw.setMode('static')
+
+    let editIds = new Map()
+    const changedIds = new Set()
+
+    const clearEdit = () => {
+      if (editIds.size) draw.removeFeatures([...editIds.keys()])
+      editIds = new Map()
+      changedIds.clear()
+      setEditHidden([])
     }
 
-    if (output?.type === 'Feature') {
-      const baseProps = layer.feature?.properties ?? {}
-      output.properties = { ...baseProps, ...(output.properties ?? {}) }
-      delete output.properties[INTERNAL_INDEX_KEY]
-      features.push(output)
+    draw.on('finish', (id, context) => {
+      if (context.action === 'draw' && DRAW_MODE_NAMES.has(context.mode)) {
+        const drawn = draw.getSnapshotFeature(id)
+        // Hand the shape to the viewer, which redraws it from the collection
+        setTimeout(() => {
+          if (draw.hasFeature(id)) draw.removeFeatures([id])
+          draw.setMode('static')
+        }, 0)
+        if (drawn) callbacksRef.current.onDrawCreated({ type: 'Feature', properties: {}, geometry: drawn.geometry })
+      } else if (editIds.has(id)) {
+        changedIds.add(id)
+      }
+    })
+
+    registerDrawApi({
+      startDraw: (type) => {
+        clearEdit()
+        if (DRAW_MODES[type]) draw.setMode(DRAW_MODES[type])
+      },
+      stopActive: () => draw.setMode('static'),
+      // Terra Draw finishes lines and polygons on Enter; the toolbar's Finish button sends the same key
+      finishShape: () => map.getCanvas().dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter' })),
+      undoVertex: () => draw.undo(),
+      toggleEdit: (enable) => {
+        draw.setMode('static')
+        clearEdit()
+        if (!enable) return
+        const indexById = new Map()
+        const features = []
+        collectionRef.current.features.forEach((feature, index) => {
+          const mode = EDITABLE_MODES[feature?.geometry?.type]
+          if (!mode) return
+          const id = draw.getFeatureId()
+          indexById.set(id, index)
+          features.push({
+            id,
+            type: 'Feature',
+            geometry: { type: feature.geometry.type, coordinates: roundCoordinates(feature.geometry.coordinates) },
+            properties: { mode },
+          })
+        })
+        // Invalid shapes (and multi-part geometries) aren't loaded, so they stay visible but not editable
+        draw.addFeatures(features).forEach((result) => {
+          if (result.valid && indexById.has(result.id)) editIds.set(result.id, indexById.get(result.id))
+        })
+        setEditHidden([...editIds.values()])
+        draw.setMode('select')
+      },
+      saveEdit: () => {
+        const updates = new Map()
+        changedIds.forEach((id) => {
+          const feature = draw.getSnapshotFeature(id)
+          if (feature) updates.set(editIds.get(id), feature.geometry)
+        })
+        draw.setMode('static')
+        clearEdit()
+        if (updates.size) callbacksRef.current.onEditSaved(updates)
+      },
+    })
+
+    return () => {
+      drawRef.current = null
+      registerDrawApi(null)
+      try { draw.stop() } catch (_) { /* map already removed */ }
     }
+  }, [map, registerDrawApi])
+
+  useEffect(() => {
+    if (!map) return
+    setGeoJSON(map, FEATURE_SOURCE, renderData)
+  }, [map, renderData])
+
+  const lastBaseMap = useRef(baseMap)
+  useEffect(() => {
+    if (!map || lastBaseMap.current === baseMap) return
+    lastBaseMap.current = baseMap
+    setBasemap(map, BASEMAPS[baseMap] ?? BASEMAPS.osm)
+  }, [map, baseMap])
+
+  // Hide features that are being edited or are marked for deletion
+  useEffect(() => {
+    if (!map) return
+    const hidden = [...new Set([...hiddenIndices, ...editHidden])]
+    const notHidden = ['!', ['in', ['get', INTERNAL_INDEX_KEY], ['literal', hidden]]]
+    ;['fill', 'line', 'point'].forEach((kind, i) => {
+      map.setFilter(FEATURE_LAYERS[i], hidden.length ? ['all', GEOMETRY_FILTERS[kind], notHidden] : GEOMETRY_FILTERS[kind])
+    })
+  }, [map, hiddenIndices, editHidden])
+
+  const previousSelection = useRef(null)
+  useEffect(() => {
+    if (!map) return
+    if (previousSelection.current !== null) map.removeFeatureState({ source: FEATURE_SOURCE, id: previousSelection.current }, 'selected')
+    if (selectedIndex !== null) map.setFeatureState({ source: FEATURE_SOURCE, id: selectedIndex }, { selected: true })
+    previousSelection.current = selectedIndex
+  }, [map, selectedIndex, renderData])
+
+  const lastFitKey = useRef(null)
+  useEffect(() => {
+    if (!map || !bounds || fitKey === lastFitKey.current) return
+    lastFitKey.current = fitKey
+    fitToBounds(map, bounds, { padding: 20, maxZoom: 15 })
+  }, [map, bounds, fitKey])
+
+  // Brings a feature selected from the list/table into view. It leaves the map alone when the
+  // feature is already visible, and keeps it clear of the docked feature panel at the bottom.
+  useEffect(() => {
+    if (!map || !focusRequest) return
+    const featureBounds = geojsonBounds(collectionRef.current.features[focusRequest.index])
+    if (!featureBounds) return
+
+    const container = map.getContainer()
+    const width = container.clientWidth
+    const height = container.clientHeight
+    const panel = container.parentElement?.querySelector('.geoio-feature-panel')
+    const panelHeight = panel ? panel.offsetHeight + 12 : Math.min(height * 0.5, 340)
+    const [[west, south], [east, north]] = featureBounds
+    const topLeft = map.project([west, north])
+    const bottomRight = map.project([east, south])
+    const inside = (p) => p.x >= 24 && p.x <= width - 24 && p.y >= 24 && p.y <= height - panelHeight - 24
+    // A feature only a few pixels across can't be seen even when it's "in view", so zoom to it
+    const tooSmall = Math.hypot(bottomRight.x - topLeft.x, bottomRight.y - topLeft.y) < 24 && map.getZoom() < 14
+    if (!focusRequest.force && !tooSmall && inside(topLeft) && inside(bottomRight)) return
+
+    const maxZoom = focusRequest.force || tooSmall ? 16 : Math.max(map.getZoom(), 14)
+    try {
+      map.fitBounds(featureBounds, { padding: { top: 48, left: 48, right: 48, bottom: panelHeight + 48 }, maxZoom, maxDuration: 1000 })
+    } catch (_) { /* padding larger than the map on tiny screens */ }
+  }, [map, focusRequest])
+
+  useMapLabels(map, labels)
+
+  // Clicks select a feature (or mark it in delete mode); clicking empty space clears the selection.
+  // Draw and edit modes are left to Terra Draw.
+  useMapEvent(map, 'click', (event) => {
+    const mode = interactionRef.current
+    if (mode && mode !== 'delete') return
+    const { x, y } = event.point
+    const hit = map.queryRenderedFeatures([[x - 4, y - 4], [x + 4, y + 4]], { layers: FEATURE_LAYERS })[0]
+    const index = hit?.properties?.[INTERNAL_INDEX_KEY]
+    if (typeof index === 'number') onFeatureClick(index)
+    else if (!mode) onEmptyClick()
+  })
+  useMapEvent(map, 'mousemove', (event) => {
+    if (interactionRef.current && interactionRef.current !== 'delete') return
+    const { x, y } = event.point
+    const overFeature = map.queryRenderedFeatures([[x - 4, y - 4], [x + 4, y + 4]], { layers: FEATURE_LAYERS }).length > 0
+    map.getCanvas().style.cursor = overFeature ? 'pointer' : ''
   })
 
-  return { type: 'FeatureCollection', features }
-}
+  return <div ref={containerRef} className="geoio-map-canvas" />
+})
 
 function GeoJSONViewer() {
   // Text handed to the JSON editor; bump editorVersion to load it. Live edits stay inside the editor.
@@ -871,11 +868,10 @@ function GeoJSONViewer() {
   const [labelProperty, setLabelProperty] = useState('')
   const [showMapLabels, setShowMapLabels] = useState(true)
   const [focusRequest, setFocusRequest] = useState(null)
-  const geojsonKeyRef = useRef(0)
-  const featureGroupRef = useRef(null)
   const fileInputRef = useRef(null)
   const dragCounterRef = useRef(0)
-  const featureLayerRef = useRef(new Map())
+  // Features clicked in delete mode; removed on Save, restored on Cancel
+  const [pendingDeletes, setPendingDeletes] = useState([])
   const drawApiRef = useRef(null)
   const deferredSearchTerm = useDeferredValue(searchTerm)
 
@@ -910,66 +906,16 @@ function GeoJSONViewer() {
     featureCollection.features.forEach((feature) => {
       const text = featureLabel(feature)
       if (!text) return
-      const latlng = labelAnchor(feature?.geometry)
-      if (latlng) labels.push({ latlng, text: text.length > 40 ? `${text.slice(0, 39)}…` : text })
+      const lngLat = labelAnchor(feature?.geometry)
+      if (lngLat) labels.push({ lngLat, text: text.length > 40 ? `${text.slice(0, 39)}…` : text })
     })
     return labels
   }, [featureCollection.features, featureLabel, labelProperty, showMapLabels])
-
-  const renderCollection = useMemo(() => {
-    return {
-      type: 'FeatureCollection',
-      features: featureCollection.features.map((feature, index) => ({
-        ...feature,
-        properties: {
-          ...(feature?.properties ?? {}),
-          [INTERNAL_INDEX_KEY]: index,
-        },
-      })),
-    }
-  }, [featureCollection])
-
-  const styleFeature = useCallback((feature) => {
-    const color = featureStrokeColor(feature)
-    return {
-      color,
-      weight: 3,
-      opacity: 0.95,
-      fillColor: color,
-      fillOpacity: 0.14,
-    }
-  }, [])
-
-  const pointToLayer = useCallback((feature, latlng) => {
-    const color = featureStrokeColor(feature)
-    return L.circleMarker(latlng, {
-      radius: 6,
-      color,
-      weight: 2,
-      fillColor: color,
-      fillOpacity: 0.78,
-    })
-  }, [])
-
-  const onEachFeature = useCallback((feature, layer) => {
-    const idx = feature?.properties?.[INTERNAL_INDEX_KEY]
-    if (typeof idx === 'number') {
-      featureLayerRef.current.set(idx, layer)
-      layer.on('click', (event) => {
-        L.DomEvent.stopPropagation(event)
-        setSelectedFeatureIndex(idx)
-      })
-    }
-  }, [])
 
   const registerDrawApi = useCallback((api) => {
     drawApiRef.current = api
   }, [])
 
-  // A single shape auto-finishes and disables itself, so clear the active button state
-  const handleDrawFinished = useCallback(() => {
-    setInteractionMode(null)
-  }, [])
 
   const selectDrawTool = (type) => {
     if (interactionMode === type) {
@@ -989,20 +935,15 @@ function GeoJSONViewer() {
 
   const toggleDeleteMode = () => {
     const next = interactionMode === 'delete' ? null : 'delete'
-    drawApiRef.current?.toggleDelete(next === 'delete')
+    drawApiRef.current?.toggleEdit(false)
+    setPendingDeletes([])
     setInteractionMode(next)
-  }
-
-  const confirmInteraction = () => {
-    if (interactionMode === 'edit') drawApiRef.current?.saveEdit()
-    if (interactionMode === 'delete') drawApiRef.current?.saveDelete()
-    setInteractionMode(null)
   }
 
   const cancelInteraction = () => {
     drawApiRef.current?.stopActive()
     drawApiRef.current?.toggleEdit(false)
-    drawApiRef.current?.toggleDelete(false)
+    setPendingDeletes([])
     setInteractionMode(null)
   }
 
@@ -1013,24 +954,41 @@ function GeoJSONViewer() {
   }, [])
 
   const syncTextAndMap = useCallback((nextCollection, displayText = null) => {
-    geojsonKeyRef.current += 1
     setGeojson(nextCollection)
     setSelectedFeatureIndex(null)
     if (displayText !== false) loadEditorText(displayText ?? JSON.stringify(nextCollection, null, 2))
-    setBounds(computeBounds(nextCollection))
+    setBounds(geojsonBounds(nextCollection))
     setFitKey((k) => k + 1)
   }, [loadEditorText])
 
-  const syncFromLayers = useCallback(() => {
-    const group = featureGroupRef.current
-    if (!group) return
+  // Lets the map callbacks below stay stable while reading the latest collection
+  const collectionRef = useRef(featureCollection)
+  collectionRef.current = featureCollection
 
-    const nextCollection = featureCollectionFromGroup(group)
-    // Drop the raw drawn/edited layers — the <GeoJSON> re-render below repopulates the group from state
-    group.clearLayers()
-    syncTextAndMap(nextCollection)
+  // A drawn shape is appended to the collection; a single shape ends the draw mode
+  const handleDrawCreated = useCallback((feature) => {
+    syncTextAndMap(collectionOf([...collectionRef.current.features, feature]))
+    setError(null)
+    setInteractionMode(null)
+  }, [syncTextAndMap])
+
+  // updates: Map of feature index → reshaped geometry
+  const handleEditSaved = useCallback((updates) => {
+    const features = collectionRef.current.features.map((feature, index) =>
+      (updates.has(index) ? { ...feature, geometry: updates.get(index) } : feature))
+    syncTextAndMap({ ...collectionRef.current, features })
     setError(null)
   }, [syncTextAndMap])
+
+  const confirmInteraction = () => {
+    if (interactionMode === 'edit') drawApiRef.current?.saveEdit()
+    if (interactionMode === 'delete' && pendingDeletes.length) {
+      const removed = new Set(pendingDeletes)
+      syncTextAndMap({ ...featureCollection, features: featureCollection.features.filter((_, index) => !removed.has(index)) })
+    }
+    setPendingDeletes([])
+    setInteractionMode(null)
+  }
 
   // fromEditor: the text came from the editor's Apply, so don't reload it unless it was reformatted
   const applyTextToMap = useCallback((rawText, { fromEditor = false } = {}) => {
@@ -1081,7 +1039,6 @@ function GeoJSONViewer() {
 
   const clearAll = () => {
     const empty = { type: 'FeatureCollection', features: [] }
-    geojsonKeyRef.current += 1
     setGeojson(empty)
     loadEditorText(JSON.stringify(empty, null, 2))
     setBounds(null)
@@ -1155,8 +1112,6 @@ function GeoJSONViewer() {
     URL.revokeObjectURL(url)
   }
 
-  const activeBaseMap = BASEMAPS[baseMap] ?? BASEMAPS.osm
-
   const tableColumns = useMemo(() => {
     const reserved = new Set(['sequence'])
     const keys = new Set()
@@ -1193,6 +1148,17 @@ function GeoJSONViewer() {
   }, [])
 
   const clearSelection = useCallback(() => setSelectedFeatureIndex(null), [])
+
+  const interactionModeRef = useRef(interactionMode)
+  interactionModeRef.current = interactionMode
+  const handleMapFeatureClick = useCallback((index) => {
+    if (interactionModeRef.current === 'delete') {
+      setPendingDeletes((current) => (current.includes(index) ? current : [...current, index]))
+      setSelectedFeatureIndex((current) => (current === index ? null : current))
+    } else {
+      setSelectedFeatureIndex(index)
+    }
+  }, [])
 
   const selectedIndexRef = useRef(null)
   useEffect(() => { selectedIndexRef.current = selectedFeatureIndex }, [selectedFeatureIndex])
@@ -1388,7 +1354,7 @@ function GeoJSONViewer() {
           {interactionMode && (
             <div className="geoio-draw-status" aria-live="polite">
               <span>
-                {interactionMode === 'edit' ? 'Drag the handles to reshape features.' :
+                {interactionMode === 'edit' ? 'Click a feature, then drag it or its points to reshape it.' :
                   interactionMode === 'delete' ? 'Click features to remove them.' :
                     interactionMode === 'rectangle' ? 'Drag on the map to draw a rectangle.' :
                       interactionMode === 'circle' ? 'Drag on the map to draw a circle.' :
@@ -1409,31 +1375,22 @@ function GeoJSONViewer() {
           )}
 
           <div className="geoio-map-wrapper">
-            <MapContainer center={[0, 0]} zoom={2} preferCanvas style={{ height: '100%', width: '100%' }}>
-              <TileLayer attribution={activeBaseMap.attribution} url={activeBaseMap.url} />
-              <FeatureGroup ref={featureGroupRef}>
-                <DrawEngine
-                  featureGroupRef={featureGroupRef}
-                  onChange={syncFromLayers}
-                  onDrawFinished={handleDrawFinished}
-                  registerApi={registerDrawApi}
-                />
-                <GeoJSON
-                  key={geojsonKeyRef.current}
-                  data={renderCollection}
-                  style={styleFeature}
-                  smoothFactor={2}
-                  pointToLayer={pointToLayer}
-                  onEachFeature={onEachFeature}
-                />
-              </FeatureGroup>
-              <MapFitter bounds={bounds} fitKey={fitKey} />
-              <MapFeatureSelection selectedFeatureIndex={selectedFeatureIndex} featureLayerRef={featureLayerRef} />
-              <MapSelectionFocus focusRequest={focusRequest} featureLayerRef={featureLayerRef} />
-              <MapLabels labels={mapLabels} />
-              <MapClickDeselect enabled={!interactionMode} onDeselect={clearSelection} />
-              <MapInvalidator visible={mobilePane === 'map'} />
-            </MapContainer>
+            <GeoMap
+              collection={featureCollection}
+              baseMap={baseMap}
+              bounds={bounds}
+              fitKey={fitKey}
+              selectedIndex={selectedFeatureIndex}
+              hiddenIndices={pendingDeletes}
+              labels={mapLabels}
+              focusRequest={focusRequest}
+              interactionMode={interactionMode}
+              onFeatureClick={handleMapFeatureClick}
+              onEmptyClick={clearSelection}
+              onDrawCreated={handleDrawCreated}
+              onEditSaved={handleEditSaved}
+              registerDrawApi={registerDrawApi}
+            />
 
             {activeFeature && (
               <FeaturePanel

@@ -724,7 +724,7 @@ code {
 }
 
 /* ================================================================
-   MAPS (Leaflet)
+   MAPS (MapLibre GL)
 ================================================================ */
 .map-container {
   margin-top: 1.5rem;
@@ -734,7 +734,7 @@ code {
   box-shadow: var(--shadow-md);
 }
 
-.leaflet-container { border-radius: 12px; }
+.maplibregl-map { border-radius: 12px; font: inherit; }
 
 .tool-heading-row {
   display: flex;
@@ -828,7 +828,7 @@ code {
   box-shadow: var(--shadow-md);
 }
 
-.analysis-map .leaflet-container { border-radius: 0; }
+.analysis-map .maplibregl-map { border-radius: 0; }
 
 .analysis-panel {
   max-width: 900px;
@@ -908,7 +908,7 @@ code {
   box-shadow: var(--shadow-md);
 }
 
-.route-map .leaflet-container { border-radius: 0; }
+.route-map .maplibregl-map { border-radius: 0; }
 
 .how-to-use {
   max-width: 1180px;
@@ -1032,6 +1032,8 @@ code {
 .guide-reference-grid strong { font-size: 0.82rem; color: var(--text-primary); }
 .guide-reference-grid span { color: var(--text-secondary); font-size: 0.8rem; }
 
+/* MapLibre positions .map-pin; the inner pin is rotated so its tip points down */
+.map-pin { width: 24px; height: 24px; }
 .coordinate-map-pin {
   display: grid;
   place-items: center;
@@ -1284,7 +1286,7 @@ code {
   min-height: 0;
 }
 
-.geoio-map-wrapper .leaflet-container {
+.geoio-map-wrapper .maplibregl-map {
   border-radius: 0;
 }
 
@@ -1568,35 +1570,6 @@ code {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
-}
-
-/* Custom marker pin used by the draw tool's Marker mode */
-.geoio-marker-pin {
-  display: grid;
-  place-items: center;
-  width: 22px !important;
-  height: 22px !important;
-  margin: 0 !important;
-  border: 2px solid #ffffff;
-  border-radius: 50% 50% 50% 0;
-  background: #e07a3f;
-  box-shadow: 0 3px 8px rgba(12, 13, 20, 0.4);
-  transform: rotate(-45deg);
-}
-
-.geoio-marker-pin span {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #fff;
-  transform: rotate(45deg);
-}
-
-/* The active tool is already labeled in the external toolbar, so hide leaflet-draw's
-   floating instruction tooltip — it renders at a fixed top-left spot until the mouse
-   moves, overlapping the zoom controls. */
-.leaflet-draw-tooltip {
-  display: none !important;
 }
 
 /* ================================================================
@@ -2212,7 +2185,7 @@ code {
 .geoio-center { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #dce8ea; }
 .geoio-map-wrapper { position: relative; flex: 1; min-height: 0; }
 /* Fill the wrapper without relying on percentage heights (they collapse inside the phone flex layout) */
-.geoio-map-wrapper > .leaflet-container { position: absolute; inset: 0; height: auto !important; }
+.geoio-map-wrapper > .geoio-map-canvas { position: absolute; inset: 0; }
 .geoio-draw-status {
   position: absolute;
   top: 0.75rem;
@@ -2537,7 +2510,7 @@ code {
   .is-geo .geoio-fp-actions button:nth-last-child(2) { width: 32px; }
   .is-geo .geoio-fp-filter { width: 130px; }
   .is-geo .geoio-draw-status { top: 0.5rem; max-width: calc(100% - 1rem); overflow-x: auto; }
-  .is-geo .geoio-map-wrapper .leaflet-control-zoom { display: none; }
+  .is-geo .geoio-map-wrapper .maplibregl-ctrl-top-left .maplibregl-ctrl-group { display: none; }
 }
 @media (min-width: 769px) and (max-width: 1100px) {
   .app-content.geoio-page { overflow-y: auto; }
@@ -3231,21 +3204,6 @@ code {
   pointer-events: none;
 }
 
-.geoio-maplibre-canvas,
-.geoio-maplibre-canvas .maplibregl-map {
-  width: 100%;
-  height: 100%;
-}
-
-.geoio-maplibre-canvas .maplibregl-ctrl-top-left {
-  top: 0.45rem;
-  left: 0.45rem;
-}
-
-.geoio-maplibre-canvas .maplibregl-ctrl-group {
-  border-radius: 0;
-  box-shadow: var(--shadow-sm);
-}
 
 /* ================================================================
    HOME — searchable tool gallery

@@ -1,5 +1,4 @@
-import { useRef, useState } from "react";
-import { MapContainer, Polyline, TileLayer } from "react-leaflet";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   area,
   buffer,
@@ -13,6 +12,7 @@ import {
 } from "@turf/turf";
 import wellknown from "wellknown";
 import * as shapefile from "shapefile";
+import { addShapeLayers, setGeoJSON, useMapLibre } from "../lib/maplibre";
 
 const geometryTypes = [
   "Point",
@@ -175,6 +175,40 @@ function toCsv(collection) {
   ]
     .map((row) => row.join(","))
     .join("\n");
+}
+
+// Route segments next to a gap wider than the threshold are drawn in red
+function RouteMap({ routes, gaps }) {
+  const mapRef = useRef(null);
+  const map = useMapLibre(mapRef);
+
+  const data = useMemo(
+    () =>
+      featureCollection(
+        routes.map((route, index) =>
+          feature(route.geometry, {
+            color: gaps.some(
+              (gap) =>
+                gap.between === `${index} and ${index + 1}` ||
+                gap.between === `${index + 1} and ${index + 2}`,
+            )
+              ? "#ef4444"
+              : "#0b8f87",
+          }),
+        ),
+      ),
+    [routes, gaps],
+  );
+
+  useEffect(() => {
+    if (map) addShapeLayers(map, "routes", { color: ["get", "color"], width: 5 });
+  }, [map]);
+
+  useEffect(() => {
+    if (map) setGeoJSON(map, "routes", data);
+  }, [map, data]);
+
+  return <div ref={mapRef} style={{ height: "360px", width: "100%" }} />;
 }
 
 function AdvancedTools() {
@@ -600,34 +634,7 @@ function AdvancedTools() {
       </div>
       {mode === "route" && routeData && (
         <div className="route-map">
-          <MapContainer
-            center={[20, 0]}
-            zoom={2}
-            style={{ height: "360px", width: "100%" }}
-          >
-            <TileLayer
-              attribution="&copy; OpenStreetMap contributors"
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
-            {routeData.routes.map((route, index) => (
-              <Polyline
-                key={index}
-                positions={route.geometry.coordinates.map(
-                  ([longitude, latitude]) => [latitude, longitude],
-                )}
-                pathOptions={{
-                  color: routeData.gaps.some(
-                    (gap) =>
-                      gap.between === `${index} and ${index + 1}` ||
-                      gap.between === `${index + 1} and ${index + 2}`,
-                  )
-                    ? "#ef4444"
-                    : "#0b8f87",
-                  weight: 5,
-                }}
-              />
-            ))}
-          </MapContainer>
+          <RouteMap routes={routeData.routes} gaps={routeData.gaps} />
         </div>
       )}
       {message && (

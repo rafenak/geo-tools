@@ -16,14 +16,13 @@
     "@lezer/highlight": "^1.2.5",
     "@turf/turf": "^7.4.0",
     "codemirror": "^6.0.2",
-    "leaflet": "^1.9.4",
-    "leaflet-draw": "^1.0.4",
     "maplibre-gl": "^5.23.0",
     "proj4": "^2.9.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "react-leaflet": "^4.2.1",
     "shapefile": "^0.6.6",
+    "terra-draw": "^1.40.0",
+    "terra-draw-maplibre-gl-adapter": "^1.5.0",
     "wellknown": "^0.5.0"
   },
   "devDependencies": {

@@ -1,52 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
-import { MapContainer, TileLayer, GeoJSON, useMap } from 'react-leaflet'
 import wellknown from 'wellknown'
-import 'leaflet/dist/leaflet.css'
-
-// Safe bounds via a loop — spread operator stack-overflows on large arrays
-function computeBoundsFromGeom(geometry) {
-  let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity
-  const visit = (coord) => {
-    const lng = coord[0], lat = coord[1]
-    if (!isFinite(lat) || !isFinite(lng)) return
-    if (lat < minLat) minLat = lat
-    if (lat > maxLat) maxLat = lat
-    if (lng < minLng) minLng = lng
-    if (lng > maxLng) maxLng = lng
-  }
-  switch (geometry.type) {
-    case 'Point': visit(geometry.coordinates); break
-    case 'LineString': case 'MultiPoint': geometry.coordinates.forEach(visit); break
-    case 'Polygon': case 'MultiLineString': geometry.coordinates.forEach(r => r.forEach(visit)); break
-    case 'MultiPolygon': geometry.coordinates.forEach(p => p.forEach(r => r.forEach(visit))); break
-    default: break
-  }
-  return isFinite(minLat) ? [[minLat, minLng], [maxLat, maxLng]] : null
-}
-
-function MapFitter({ bounds, fitKey }) {
-  const map = useMap()
-  const lastKey = useRef(null)
-  useEffect(() => {
-    if (bounds && fitKey !== lastKey.current) {
-      lastKey.current = fitKey
-      map.invalidateSize()
-      try { map.fitBounds(bounds, { padding: [20, 20] }) } catch (_) {}
-    }
-  }, [map, bounds, fitKey])
-  return null
-}
-
-function MapInvalidator({ visible }) {
-  const map = useMap()
-  useEffect(() => {
-    if (visible) {
-      const id = setTimeout(() => map.invalidateSize(), 10)
-      return () => clearTimeout(id)
-    }
-  }, [map, visible])
-  return null
-}
+import { addShapeLayers, EMPTY_COLLECTION, fitToBounds, geojsonBounds, setGeoJSON, useMapLibre } from '../lib/maplibre'
 
 function WKTViewer() {
   const [wktText, setWktText] = useState('')
@@ -55,7 +9,6 @@ function WKTViewer() {
   const [fitKey, setFitKey] = useState(0)
   const [error, setError] = useState(null)
   const [loading, setLoading] = useState(false)
-  const geojsonKeyRef = useRef(0)
 
   const loadExample = () =>
     setWktText('POLYGON((-73.9812 40.7681, -73.9581 40.7681, -73.9581 40.8007, -73.9812 40.8007, -73.9812 40.7681))')
@@ -68,8 +21,7 @@ function WKTViewer() {
       try {
         const parsed = wellknown.parse(wktText.trim())
         if (!parsed) throw new Error('Unable to parse WKT')
-        const b = computeBoundsFromGeom(parsed)
-        geojsonKeyRef.current += 1
+        const b = geojsonBounds(parsed)
         setGeojson(parsed)
         setBounds(b)
         setFitKey(k => k + 1)
@@ -83,11 +35,29 @@ function WKTViewer() {
     }, 0)
   }
 
-  // Wrap geometry in a Feature so <GeoJSON> handles all types — avoids per-feature React components
   const featureData = useMemo(() =>
     geojson ? { type: 'Feature', geometry: geojson, properties: {} } : null,
     [geojson]
   )
+
+  const mapRef = useRef(null)
+  const map = useMapLibre(mapRef)
+
+  useEffect(() => {
+    if (map) addShapeLayers(map, 'wkt', { color: '#3388ff', width: 3, fillOpacity: 0.2 })
+  }, [map])
+
+  useEffect(() => {
+    if (map) setGeoJSON(map, 'wkt', featureData ?? EMPTY_COLLECTION)
+  }, [map, featureData])
+
+  // Fit once per parse, after the map container has been shown
+  const lastFitKey = useRef(null)
+  useEffect(() => {
+    if (!map || !bounds || fitKey === lastFitKey.current) return
+    lastFitKey.current = fitKey
+    fitToBounds(map, bounds, { padding: 20, maxZoom: 17 })
+  }, [map, bounds, fitKey])
 
   // Defer large stringify so it doesn't block the render cycle
   const [jsonStr, setJsonStr] = useState('')
@@ -124,17 +94,9 @@ function WKTViewer() {
 
       {error && <div className="error-box">{error}</div>}
 
-      {/* Always mounted — avoids Leaflet remount cost */}
+      {/* Always mounted so the map isn't recreated */}
       <div className="map-container" style={{ display: geojson && !error ? 'block' : 'none' }}>
-        <MapContainer center={[0, 0]} zoom={2} style={{ height: '500px', width: '100%' }}>
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          {featureData && <GeoJSON key={geojsonKeyRef.current} data={featureData} />}
-          <MapFitter bounds={bounds} fitKey={fitKey} />
-          <MapInvalidator visible={!!(geojson && !error)} />
-        </MapContainer>
+        <div ref={mapRef} style={{ height: '500px', width: '100%' }} />
       </div>
 
       {geojson && !error && (

@@ -1,42 +1,78 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { MapContainer, TileLayer, Marker, Polygon, Polyline, useMap, useMapEvents } from 'react-leaflet'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import 'leaflet-draw'
-import 'leaflet-draw/dist/leaflet.draw.css'
+import { TerraDraw, TerraDrawPolygonMode, TerraDrawSelectMode } from 'terra-draw'
+import { TerraDrawMapLibreGLAdapter } from 'terra-draw-maplibre-gl-adapter'
+import { addShapeLayers, collectionOf, EMPTY_COLLECTION, setGeoJSON, useMapEvent, useMapLibre, useMapPins } from '../lib/maplibre'
 
-const pointIcon = L.divIcon({ className: 'coordinate-map-pin', html: '<span></span>', iconSize: [24, 24], iconAnchor: [12, 12] })
-const tileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
-const attribution = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+const AREA_COLOR = '#0b8f87'
 
-function MapClick({ onClick }) {
-  useMapEvents({ click: (event) => onClick([event.latlng.lat, event.latlng.lng]) })
-  return null
-}
-
-function PolygonDrawer({ onChange }) {
-  const map = useMap()
-  const drawnItems = useRef(null)
+// Area mode: draw one polygon, then keep it selected so its corners can be dragged.
+// Reports the outline as [lat, lon] points (without the closing point).
+function usePolygonDrawer(map, enabled, onChange, resetKey) {
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
 
   useEffect(() => {
-    drawnItems.current = new L.FeatureGroup().addTo(map)
-    const drawControl = new L.Control.Draw({
-      draw: { polyline: false, rectangle: false, circle: false, circlemarker: false, marker: false, polygon: { allowIntersection: false, showArea: true } },
-      edit: { featureGroup: drawnItems.current },
+    if (!map || !enabled) return undefined
+    const draw = new TerraDraw({
+      adapter: new TerraDrawMapLibreGLAdapter({ map }),
+      modes: [
+        new TerraDrawPolygonMode({
+          styles: { fillColor: AREA_COLOR, fillOpacity: 0.2, outlineColor: AREA_COLOR, outlineWidth: 2, closingPointColor: '#ffffff', closingPointOutlineColor: AREA_COLOR },
+        }),
+        new TerraDrawSelectMode({
+          flags: { polygon: { feature: { coordinates: { draggable: true, midpoints: true, deletable: true } } } },
+          keyEvents: { deselect: null, delete: null, rotate: null, scale: null },
+          allowManualDeselection: false,
+          styles: { selectedPolygonColor: AREA_COLOR, selectedPolygonOutlineColor: AREA_COLOR, selectedPolygonFillOpacity: 0.2 },
+        }),
+      ],
     })
-    map.addControl(drawControl)
-    const updatePolygon = (event) => {
-      const layer = event.layer || event.layers.getLayers()[0]
-      if (!layer?.getLatLngs) return
-      const ring = layer.getLatLngs()[0].map((point) => [point.lat, point.lng])
-      onChange(ring)
-    }
-    map.on(L.Draw.Event.CREATED, (event) => { drawnItems.current.clearLayers(); drawnItems.current.addLayer(event.layer); updatePolygon(event) })
-    map.on(L.Draw.Event.EDITED, updatePolygon)
-    return () => { map.off(L.Draw.Event.CREATED); map.off(L.Draw.Event.EDITED, updatePolygon); map.removeControl(drawControl); map.removeLayer(drawnItems.current) }
-  }, [map, onChange])
+    draw.start()
+    draw.setMode('polygon')
 
-  return null
+    const report = (id) => {
+      const feature = draw.getSnapshotFeature(id)
+      if (feature?.geometry.type !== 'Polygon') return
+      onChangeRef.current(feature.geometry.coordinates[0].slice(0, -1).map(([lon, lat]) => [lat, lon]))
+    }
+    draw.on('finish', (id, context) => {
+      report(id)
+      if (context.action === 'draw') {
+        draw.setMode('select')
+        draw.selectFeature(id)
+      }
+    })
+
+    return () => {
+      try { draw.stop() } catch (_) { /* map already removed */ }
+    }
+  }, [map, enabled, resetKey])
+}
+
+// Mounted only while the Measure tab is open. Points are [lat, lon].
+function MeasureMap({ measureMode, points, onAddPoint, onPolygonChange, resetKey }) {
+  const mapRef = useRef(null)
+  const map = useMapLibre(mapRef, { center: [-74.006, 40.7128], zoom: 9 })
+
+  usePolygonDrawer(map, measureMode === 'area', onPolygonChange, resetKey)
+  useMapPins(map, measureMode === 'distance' ? points.map(([lat, lon]) => [lon, lat]) : [])
+  useMapEvent(map, 'click', (event) => {
+    if (measureMode === 'distance') onAddPoint([event.lngLat.lat, event.lngLat.lng])
+  })
+
+  useEffect(() => {
+    if (map) addShapeLayers(map, 'measure-line', { color: '#2563eb', width: 4 })
+  }, [map])
+
+  useEffect(() => {
+    if (!map) return
+    const line = measureMode === 'distance' && points.length === 2
+      ? collectionOf([{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: points.map(([lat, lon]) => [lon, lat]) } }])
+      : EMPTY_COLLECTION
+    setGeoJSON(map, 'measure-line', line)
+  }, [map, measureMode, points])
+
+  return <div ref={mapRef} style={{ height: '420px', width: '100%' }} />
 }
 
 function radians(value) { return value * Math.PI / 180 }
@@ -135,6 +171,14 @@ function GeoAnalysis() {
     const second = points[1]
     return { distance: distanceBetween(first, second), bearing: bearingBetween(first, second), midpoint: [(first[0] + second[0]) / 2, (first[1] + second[1]) / 2] }
   }, [measureMode, points])
+
+  // Bumped by "Clear points" so the area drawer starts a fresh polygon
+  const [drawResetKey, setDrawResetKey] = useState(0)
+
+  const clearPoints = () => {
+    setPoints([])
+    setDrawResetKey((key) => key + 1)
+  }
 
   const switchTool = (nextTool) => {
     setTool(nextTool)
@@ -241,10 +285,10 @@ function GeoAnalysis() {
             <button className={measureMode === 'distance' ? 'active' : ''} onClick={() => { setMeasureMode('distance'); setPoints([]) }} type="button">Distance &amp; Bearing</button>
             <button className={measureMode === 'area' ? 'active' : ''} onClick={() => { setMeasureMode('area'); setPoints([]) }} type="button">Area &amp; Perimeter</button>
           </div>
-          <p className="analysis-instruction">{measureMode === 'distance' ? 'Click two locations on the map.' : 'Click at least three locations to outline an area.'}</p>
+          <p className="analysis-instruction">{measureMode === 'distance' ? 'Click two locations on the map.' : 'Click at least three locations to outline an area, then click the first point to finish. Drag the corners to adjust it.'}</p>
           {measureMode === 'distance' && <div className="form-grid analysis-coordinate-inputs"><div className="form-group"><label htmlFor="measure-first-point">Point A (lat, lon)</label><input id="measure-first-point" value={typedFirstPoint} onChange={(event) => setTypedFirstPoint(event.target.value)} /></div><div className="form-group"><label htmlFor="measure-second-point">Point B (lat, lon)</label><input id="measure-second-point" value={typedSecondPoint} onChange={(event) => setTypedSecondPoint(event.target.value)} /></div><button className="btn-secondary" onClick={useTypedPoints} type="button">Plot typed points</button></div>}
-          <div className="analysis-map"><MapContainer center={[40.7128, -74.006]} zoom={10} style={{ height: '420px', width: '100%' }}><TileLayer attribution={attribution} url={tileUrl} />{measureMode === 'distance' ? <MapClick onClick={addPoint} /> : <PolygonDrawer onChange={setPoints} />}{points.map((point, index) => <Marker key={`${point.join('-')}-${index}`} position={point} icon={pointIcon} />)}{measureMode === 'area' && points.length >= 3 && <Polygon positions={points} pathOptions={{ color: '#0b8f87', fillOpacity: 0.2 }} />}{measureMode === 'distance' && points.length === 2 && <Polyline positions={points} pathOptions={{ color: '#2563eb', weight: 4 }} />}</MapContainer></div>
-          <div className="button-group"><button className="btn-secondary" onClick={() => setPoints([])} type="button">Clear points</button></div>
+          <div className="analysis-map"><MeasureMap measureMode={measureMode} points={points} onAddPoint={addPoint} onPolygonChange={setPoints} resetKey={drawResetKey} /></div>
+          <div className="button-group"><button className="btn-secondary" onClick={clearPoints} type="button">Clear points</button></div>
           {measureResult && <div className="result-box"><h3>{measureMode === 'distance' ? 'Measurement' : 'Area & Perimeter'}</h3>{measureMode === 'distance' ? <div className="coordinate-display">Distance: {measureResult.distance.toFixed(3)} km<br />Bearing: {measureResult.bearing.toFixed(2)}°<br />Midpoint: {measureResult.midpoint[0].toFixed(6)}, {measureResult.midpoint[1].toFixed(6)}</div> : <div className="coordinate-display">Area: {(measureResult.area / 1000000).toFixed(4)} km²<br />Area: {measureResult.area.toFixed(2)} m²<br />Perimeter: {measureResult.perimeter.toFixed(3)} km</div>}</div>}
         </>
       )}

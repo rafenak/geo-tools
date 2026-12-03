@@ -1,31 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
-import { MapContainer, TileLayer, Rectangle, Marker, useMap } from 'react-leaflet'
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-
-const pointIcon = L.divIcon({
-  className: 'coordinate-map-pin',
-  html: '<span></span>',
-  iconSize: [24, 24],
-  iconAnchor: [12, 12],
-})
-
-// Fits/pans the map whenever the parsed bbox changes, without remounting the map
-function MapSync({ bounds }) {
-  const map = useMap()
-  const lastKey = useRef(null)
-  useEffect(() => {
-    if (!bounds) return
-    const key = JSON.stringify(bounds)
-    if (key === lastKey.current) return
-    lastKey.current = key
-    map.invalidateSize()
-    try {
-      map.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 })
-    } catch (_) {}
-  }, [map, bounds])
-  return null
-}
+import { addShapeLayers, bboxFeature, collectionOf, EMPTY_COLLECTION, fitToBounds, setGeoJSON, useMapLibre, useMapPins } from '../lib/maplibre'
 
 function BBoxToLatLong() {
   const [minLon, setMinLon] = useState('')
@@ -50,6 +24,7 @@ function BBoxToLatLong() {
   }
 
   // Live preview — recomputed on every keystroke so the map updates as values are entered
+  // Bounds are [[west, south], [east, north]] and the center is [lng, lat], as MapLibre expects
   const { rectBounds, centerPoint } = useMemo(() => {
     const a = parseFloat(minLon)
     const b = parseFloat(minLat)
@@ -57,12 +32,31 @@ function BBoxToLatLong() {
     const d = parseFloat(maxLat)
     if (![a, b, c, d].every(isFinite)) return { rectBounds: null, centerPoint: null }
     const bounds = [
-      [Math.min(b, d), Math.min(a, c)],
-      [Math.max(b, d), Math.max(a, c)],
+      [Math.min(a, c), Math.min(b, d)],
+      [Math.max(a, c), Math.max(b, d)],
     ]
-    const center = [(b + d) / 2, (a + c) / 2]
+    const center = [(a + c) / 2, (b + d) / 2]
     return { rectBounds: bounds, centerPoint: center }
   }, [minLon, minLat, maxLon, maxLat])
+
+  const mapRef = useRef(null)
+  const map = useMapLibre(mapRef)
+  useMapPins(map, centerPoint ? [centerPoint] : [])
+
+  useEffect(() => {
+    if (map) addShapeLayers(map, 'bbox', { color: '#6d6af6', fillOpacity: 0.12 })
+  }, [map])
+
+  // Redraw and refit whenever the parsed bbox changes, without recreating the map
+  const lastFitKey = useRef(null)
+  useEffect(() => {
+    if (!map) return
+    setGeoJSON(map, 'bbox', rectBounds ? collectionOf([bboxFeature(...rectBounds[0], ...rectBounds[1])]) : EMPTY_COLLECTION)
+    const key = JSON.stringify(rectBounds)
+    if (!rectBounds || key === lastFitKey.current) return
+    lastFitKey.current = key
+    fitToBounds(map, rectBounds)
+  }, [map, rectBounds])
 
   const convertBBoxToCenter = () => {
     try {
@@ -173,17 +167,9 @@ function BBoxToLatLong() {
         </button>
       </div>
 
-      {/* Always mounted — avoids Leaflet remount cost; toggled visible once bbox is valid */}
+      {/* Always mounted so the map isn't recreated; shown once the bbox is valid */}
       <div className="map-container" style={{ display: rectBounds ? 'block' : 'none' }}>
-        <MapContainer center={[20, 0]} zoom={2} style={{ height: '420px', width: '100%' }}>
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          {rectBounds && <Rectangle bounds={rectBounds} pathOptions={{ color: '#6d6af6', weight: 2, fillOpacity: 0.12 }} />}
-          {centerPoint && <Marker position={centerPoint} icon={pointIcon} />}
-          <MapSync bounds={rectBounds} />
-        </MapContainer>
+        <div ref={mapRef} style={{ height: '420px', width: '100%' }} />
       </div>
 
       {result && (

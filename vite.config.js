@@ -8,8 +8,8 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-react':    ['react', 'react-dom'],
-          'vendor-leaflet':  ['leaflet', 'react-leaflet'],
           'vendor-maplibre': ['maplibre-gl'],
+          'vendor-draw':     ['terra-draw', 'terra-draw-maplibre-gl-adapter'],
           'vendor-geo':      ['proj4', 'wellknown', 'shapefile'],
         },
       },

@@ -1,7 +1,6 @@
 import { useRef, useEffect, useState } from 'react'
-import maplibregl from 'maplibre-gl'
-import 'maplibre-gl/dist/maplibre-gl.css'
 import * as shapefile from 'shapefile'
+import { addShapeLayers, EMPTY_COLLECTION, fitToBounds, geojsonBounds, setGeoJSON, useMapLibre } from '../lib/maplibre'
 
 const formatBytes = (bytes) => {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
@@ -21,104 +20,19 @@ function ShapefileViewer() {
   const [errorMessage, setErrorMessage] = useState('')
   const [fileSummary, setFileSummary] = useState(null)
 
-  useEffect(() => {
-    const map = new maplibregl.Map({
-      container: mapContainer.current,
-      style: {
-        version: 8,
-        sources: {
-          osm: {
-            type: 'raster',
-            tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-            tileSize: 256,
-            attribution: '© OpenStreetMap contributors',
-          },
-        },
-        layers: [
-          {
-            id: 'osm-tiles',
-            type: 'raster',
-            source: 'osm',
-            minzoom: 0,
-            maxzoom: 19,
-          },
-        ],
-      },
-      center: [0, 0],
-      zoom: 2,
-    })
-
-    map.addControl(new maplibregl.NavigationControl(), 'top-right')
-    mapRef.current = map
-
-    return () => map.remove()
-  }, [])
+  const map = useMapLibre(mapContainer)
+  // Kept for the zoom buttons and location search
+  mapRef.current = map
 
   useEffect(() => {
-    const map = mapRef.current
-    if (!map || !geojson) return
+    if (map) addShapeLayers(map, 'shapes', { color: '#2563eb', fillOpacity: 0.25 })
+  }, [map])
 
-    const applyData = () => {
-      if (map.getSource('shapes')) {
-        map.getSource('shapes').setData(geojson)
-      } else {
-        map.addSource('shapes', { type: 'geojson', data: geojson })
-
-        map.addLayer({
-          id: 'shapes-fill',
-          type: 'fill',
-          source: 'shapes',
-          filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false],
-          paint: { 'fill-color': '#2563eb', 'fill-opacity': 0.25 },
-        })
-
-        map.addLayer({
-          id: 'shapes-line',
-          type: 'line',
-          source: 'shapes',
-          paint: { 'line-color': '#2563eb', 'line-width': 2 },
-        })
-
-        map.addLayer({
-          id: 'shapes-point',
-          type: 'circle',
-          source: 'shapes',
-          filter: ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false],
-          paint: { 'circle-radius': 5, 'circle-color': '#2563eb', 'circle-stroke-width': 1.5, 'circle-stroke-color': '#fff' },
-        })
-      }
-
-      const coordinates = geojson.features.flatMap((f) => {
-        const geom = f.geometry
-        if (!geom) return []
-        if (geom.type === 'Point') return [geom.coordinates]
-        if (geom.type === 'LineString' || geom.type === 'MultiPoint') return geom.coordinates
-        if (geom.type === 'Polygon' || geom.type === 'MultiLineString') return geom.coordinates.flat()
-        if (geom.type === 'MultiPolygon') return geom.coordinates.flat(2)
-        return []
-      })
-
-      if (coordinates.length > 0) {
-        let minLon = Infinity, minLat = Infinity, maxLon = -Infinity, maxLat = -Infinity
-        coordinates.forEach(([lon, lat]) => {
-          if (!Number.isFinite(lon) || !Number.isFinite(lat)) return
-          minLon = Math.min(minLon, lon)
-          minLat = Math.min(minLat, lat)
-          maxLon = Math.max(maxLon, lon)
-          maxLat = Math.max(maxLat, lat)
-        })
-        if (Number.isFinite(minLon)) {
-          map.fitBounds([[minLon, minLat], [maxLon, maxLat]], { padding: 40, maxZoom: 18 })
-        }
-      }
-    }
-
-    if (map.isStyleLoaded()) {
-      applyData()
-    } else {
-      map.once('load', applyData)
-    }
-  }, [geojson])
+  useEffect(() => {
+    if (!map) return
+    setGeoJSON(map, 'shapes', geojson ?? EMPTY_COLLECTION)
+    if (geojson) fitToBounds(map, geojsonBounds(geojson), { padding: 40, maxZoom: 18 })
+  }, [map, geojson])
 
   const handleFileUpload = async (event) => {
     const files = [...event.target.files]
@@ -169,13 +83,6 @@ function ShapefileViewer() {
   }
 
   const clearShapefile = () => {
-    const map = mapRef.current
-    if (map) {
-      ;['shapes-fill', 'shapes-line', 'shapes-point'].forEach((id) => {
-        if (map.getLayer(id)) map.removeLayer(id)
-      })
-      if (map.getSource('shapes')) map.removeSource('shapes')
-    }
     setGeojson(null)
     setFileSummary(null)
     setErrorMessage('')
@@ -196,7 +103,7 @@ function ShapefileViewer() {
       const results = await response.json()
       if (results.length > 0) {
         const { lat, lon } = results[0]
-        mapRef.current.flyTo({ center: [parseFloat(lon), parseFloat(lat)], zoom: 12 })
+        mapRef.current?.flyTo({ center: [parseFloat(lon), parseFloat(lat)], zoom: 12 })
         setStatus(`Moved map to ${query}.`)
       } else {
         setErrorMessage('Location not found. Try a broader place name or nearby city.')
